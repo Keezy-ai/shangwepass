@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from .. import db
+from ..config import settings
 from ..web import check_csrf, render, require_user
 
 router = APIRouter()
@@ -31,9 +32,22 @@ async def admin_home(request: Request, tab: str = "events", q: str = "", msg: st
         data["organizers"] = [o for o in data["organizers"] if hit(o, "email")]
         data["orders"] = [o for o in data["orders"] if hit(o, "buyer_name", "buyer_phone", "buyer_email",
                                                            "mpesa_receipt", "event_title", "id", "status")]
+    till = settings.mpesa_transaction_type == "CustomerBuyGoodsOnline"
+    setup = {
+        "mode": settings.mode, "till": till,
+        "checks": [
+            ("Supabase secret key (SUPABASE_SECRET_KEY)", bool(settings.supabase_secret_key)),
+            ("Daraja consumer key (MPESA_CONSUMER_KEY)", bool(settings.mpesa_consumer_key)),
+            ("Daraja consumer secret (MPESA_CONSUMER_SECRET)", bool(settings.mpesa_consumer_secret)),
+            ("Daraja passkey (MPESA_PASSKEY)", bool(settings.mpesa_passkey)),
+            ("Payment result protection (MPESA_CALLBACK_SECRET)", bool(settings.mpesa_callback_secret)),
+        ] + ([("Till number (MPESA_PARTY_B)", bool(settings.mpesa_party_b))] if till else []),
+        "shortcode": settings.mpesa_shortcode, "party_b": settings.mpesa_party_b,
+        "callback": f"{settings.app_url}/api/mpesa/callback",
+    }
     messages = {"hidden": "Event hidden from the public.", "published": "Event is live again."}
     return render(request, "admin.html", d=data, tab=tab if tab in ("events", "organizers", "orders") else "events",
-                  q=q, message=messages.get(msg))
+                  q=q, message=messages.get(msg), setup=setup)
 
 
 @router.post("/admin/events/{event_id}/status")

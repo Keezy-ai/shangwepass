@@ -44,6 +44,13 @@ database, stock is reserved so tickets can't be oversold, unpaid orders release 
 | `sandbox` | Safaricom Daraja sandbox (shortcode 174379). |
 | `production` | Live M-Pesa. Needs your Paybill/Till and live Daraja keys. |
 
+### Till number (Buy Goods)
+
+Daraja's sandbox only has the test paybill `174379`, so test there with `CustomerPayBillOnline`.
+For live payments to a Till, set `MPESA_TRANSACTION_TYPE=CustomerBuyGoodsOnline`,
+`MPESA_SHORTCODE` to the Store (head office) number, `MPESA_PARTY_B` to the Till number, and the live
+consumer key, secret and passkey Safaricom issues for that store. The admin page shows which are missing.
+
 Safaricom sends results to `APP_URL/api/mpesa/callback?secret=MPESA_CALLBACK_SECRET`, so `APP_URL`
 must be your public https address. If a callback is lost, the order page asks Safaricom directly.
 
