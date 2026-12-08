@@ -1,0 +1,19 @@
+{% from "_macros.html" import csrf_field %}
+{% set k = tt.id if tt else "new" %}
+<form method="post" action="/dashboard/events/{{ ev.id }}/ticket-types" class="form-grid cols-3">
+  {{ csrf_field() }}
+  {% if tt %}<input type="hidden" name="id" value="{{ tt.id }}">{% endif %}
+  <div style="grid-column:span 2"><label for="n-{{ k }}">Name</label>
+    <input class="input" id="n-{{ k }}" name="name" required maxlength="80" value="{{ f.name or '' }}" placeholder="Regular, VIP, Early bird…"></div>
+  <div><label for="p-{{ k }}">Price (KES, 0 = free)</label>
+    <input class="input" id="p-{{ k }}" name="price_kes" type="number" min="0" max="250000" required value="{{ f.price_kes if f.price_kes is not none else '' }}"></div>
+  <div><label for="q-{{ k }}">Quantity available</label>
+    <input class="input" id="q-{{ k }}" name="quantity" type="number" min="{{ [1, tt.sold if tt else 0]|max }}" max="100000" required value="{{ f.quantity or '' }}"></div>
+  <div><label for="m-{{ k }}">Max per order</label>
+    <input class="input" id="m-{{ k }}" name="max_per_order" type="number" min="1" max="50" value="{{ f.max_per_order or 10 }}"></div>
+  <div><label for="s-{{ k }}">Sales end (optional)</label>
+    <input class="input" id="s-{{ k }}" name="sales_end_at" type="datetime-local" value="{{ (tt.sales_end_at if tt else None)|local_input }}"></div>
+  <div class="span-all"><label for="d-{{ k }}">Description (optional)</label>
+    <input class="input" id="d-{{ k }}" name="description" maxlength="500" value="{{ f.description or '' }}" placeholder="Includes a drink, front-row access…"></div>
+  <div class="span-all"><button class="btn btn-dark">{{ "Save" if tt else "Add ticket type" }}</button></div>
+</form>

@@ -1,0 +1,106 @@
+"""Formatting and parsing helpers (money, Nairobi dates, phone numbers, errors)."""
+import re
+import unicodedata
+from datetime import datetime, timedelta, timezone
+
+# Kenya is UTC+3 all year (no daylight saving).
+NAIROBI = timezone(timedelta(hours=3), "EAT")
+
+
+def parse_dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def kes(amount: int | None) -> str:
+    if not amount:
+        return "Free"
+    return f"KES {amount:,}"
+
+
+def money(amount: int | None) -> str:
+    return f"KES {amount or 0:,}"
+
+
+def event_date(value: str | None, with_time: bool = True) -> str:
+    d = parse_dt(value)
+    if not d:
+        return ""
+    d = d.astimezone(NAIROBI)
+    s = f"{d:%a} {d.day} {d:%b %Y}"
+    if with_time:
+        hour = d.hour % 12 or 12
+        s += f", {hour}:{d:%M} {'pm' if d.hour >= 12 else 'am'}"
+    return s
+
+
+def time_only(value: str | None) -> str:
+    d = parse_dt(value)
+    if not d:
+        return ""
+    d = d.astimezone(NAIROBI)
+    return f"{d.hour % 12 or 12}:{d:%M} {'pm' if d.hour >= 12 else 'am'}"
+
+
+def to_local_input(value: str | None) -> str:
+    """ISO timestamp -> value for <input type=datetime-local> in Nairobi time."""
+    d = parse_dt(value)
+    return d.astimezone(NAIROBI).strftime("%Y-%m-%dT%H:%M") if d else ""
+
+
+def from_local_input(value: str | None) -> str | None:
+    """<input type=datetime-local> value (Nairobi time) -> ISO UTC timestamp."""
+    if not value:
+        return None
+    try:
+        d = datetime.strptime(value[:16], "%Y-%m-%dT%H:%M").replace(tzinfo=NAIROBI)
+    except ValueError:
+        return None
+    return d.astimezone(timezone.utc).isoformat()
+
+
+def normalize_phone(value: str) -> str | None:
+    """0712 345 678 / +254712345678 / 712345678 -> 254712345678, or None if invalid."""
+    p = re.sub(r"\D", "", value or "")
+    if p.startswith("0") and len(p) == 10:
+        p = "254" + p[1:]
+    elif p[:1] in ("7", "1") and len(p) == 9:
+        p = "254" + p
+    return p if re.fullmatch(r"254[17]\d{8}", p) else None
+
+
+def slugify(value: str) -> str:
+    s = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:60]
+
+
+_ERRORS = {
+    "EVENT_NOT_ON_SALE": "Tickets for this event are not on sale.",
+    "EVENT_OVER": "This event has already ended.",
+    "NO_TICKETS_SELECTED": "Choose at least one ticket.",
+    "TOO_MANY_PENDING_ORDERS": "This phone number has unpaid orders waiting. "
+    "Complete them or wait 15 minutes for them to expire.",
+    "BAD_QUANTITY": "Invalid ticket quantity.",
+    "UNKNOWN_TICKET_TYPE": "One of the ticket types no longer exists. Refresh the page.",
+    "TOO_MANY_TICKETS": "You can buy at most 50 tickets in one order.",
+}
+
+
+def friendly_error(message: str) -> str:
+    """Turn a database error code (raised by create_order) into a message for buyers."""
+    parts = message.split(":")
+    code = parts[0]
+    if code == "SOLD_OUT":
+        return f"Sorry, {parts[1]} is sold out or has fewer tickets left than you chose."
+    if code == "SALES_ENDED":
+        return f"Sales for {parts[1]} have ended."
+    if code == "MAX_PER_ORDER":
+        return f"You can buy at most {parts[2]} {parts[1]} tickets per order."
+    if code in _ERRORS:
+        return _ERRORS[code]
+    if "buyer_email" in message:
+        return "Enter a valid email address."
+    if "buyer_name" in message:
+        return "Enter your full name."
+    return "Something went wrong. Please try again."

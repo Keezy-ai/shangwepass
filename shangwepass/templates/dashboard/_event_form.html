@@ -1,0 +1,35 @@
+{% from "_macros.html" import csrf_field, errors %}
+<form method="post" action="{{ action }}" class="card card-pad form-grid cols-2">
+  {{ csrf_field() }}
+  <div class="span-all">
+    <label for="title">Event name</label>
+    <input class="input" id="title" name="title" required maxlength="140" value="{{ ev.title or '' }}" placeholder="Nairobi Jazz Night">
+  </div>
+  <div>
+    <label for="starts_at">Starts (Nairobi time)</label>
+    <input class="input" id="starts_at" name="starts_at" type="datetime-local" required value="{{ ev.starts_at|local_input }}">
+  </div>
+  <div>
+    <label for="ends_at">Ends (optional)</label>
+    <input class="input" id="ends_at" name="ends_at" type="datetime-local" value="{{ ev.ends_at|local_input }}">
+  </div>
+  <div>
+    <label for="venue">Venue</label>
+    <input class="input" id="venue" name="venue" maxlength="200" value="{{ ev.venue or '' }}" placeholder="KICC Amphitheatre">
+  </div>
+  <div>
+    <label for="city">City</label>
+    <input class="input" id="city" name="city" maxlength="100" value="{{ ev.city or '' }}" placeholder="Nairobi">
+  </div>
+  <div class="span-all">
+    <label for="description">Description</label>
+    <textarea class="input" id="description" name="description" rows="6" maxlength="5000" placeholder="Line-up, dress code, age limit, what's included…">{{ ev.description or '' }}</textarea>
+  </div>
+  <div class="span-all">
+    <label for="cover_url">Cover image link (optional)</label>
+    <input class="input" id="cover_url" name="cover_url" type="url" value="{{ ev.cover_url or '' }}" placeholder="https://…">
+    <p class="hint">Leave blank for a colourful generated cover.</p>
+  </div>
+  {% if error or ok %}<div class="span-all">{{ errors(error, ok) }}</div>{% endif %}
+  <div class="span-all"><button class="btn btn-dark">{{ button }}</button></div>
+</form>

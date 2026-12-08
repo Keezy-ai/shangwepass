@@ -1,0 +1,347 @@
+"""Organizer pages: sign-in, dashboard, event and ticket management, check-in, exports."""
+import csv
+import io
+import random
+import string
+from urllib.parse import quote
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse, Response
+
+from .. import db, fmt
+from ..config import settings
+from ..web import check_csrf, clear_session, render, require_user, set_session
+
+router = APIRouter()
+
+
+def safe_next(value: str | None) -> str:
+    return value if value and value.startswith("/") and not value.startswith("//") else "/dashboard"
+
+
+# ---------------- Sign in / sign up ----------------
+
+@router.get("/login")
+async def login_page(request: Request, next: str = "/dashboard", mode: str = "in"):
+    if request.state.user:
+        return RedirectResponse(safe_next(next), status_code=303)
+    return render(request, "login.html", next=safe_next(next), mode="up" if mode == "up" else "in")
+
+
+@router.post("/login")
+async def login(request: Request):
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    nxt = safe_next(form.get("next"))
+    mode = form.get("mode", "in")
+    email = str(form.get("email", "")).strip()
+    password = str(form.get("password", ""))
+
+    if mode == "up":
+        if len(password) < 8:
+            return render(request, "login.html", 400, next=nxt, mode="up", email=email,
+                          error="Use at least 8 characters for your password.")
+        try:
+            result = await db.sign_up(email, password, f"{settings.app_url}/auth/callback")
+        except db.DBError as e:
+            return render(request, "login.html", 400, next=nxt, mode="up", email=email, error=e.message)
+        if result.get("access_token"):  # email confirmation switched off in Supabase
+            res = RedirectResponse(nxt, status_code=303)
+            set_session(res, result)
+            return res
+        return render(request, "login.html", next=nxt, mode="in", email=email,
+                      message="Check your email and click the link to confirm your account.")
+
+    try:
+        session = await db.sign_in(email, password)
+    except db.DBError as e:
+        error = ("Confirm your email first: check your inbox." if "confirm" in e.message.lower()
+                 else "Wrong email or password.")
+        return render(request, "login.html", 400, next=nxt, mode="in", email=email, error=error)
+    res = RedirectResponse(nxt, status_code=303)
+    set_session(res, session)
+    return res
+
+
+@router.post("/logout")
+async def logout(request: Request):
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    if request.state.token:
+        await db.sign_out(request.state.token)
+    request.state.signed_out = True
+    res = RedirectResponse("/", status_code=303)
+    clear_session(res)
+    return res
+
+
+@router.get("/auth/callback")
+async def auth_callback(request: Request):
+    """Email confirmation links land here with the session in the URL fragment."""
+    return render(request, "auth_callback.html")
+
+
+@router.post("/auth/session")
+async def auth_session(request: Request):
+    body = await request.json()
+    check_csrf(request, request.headers.get("x-csrf-token"))
+    access, refresh = body.get("access_token"), body.get("refresh_token")
+    if not access or not refresh or not await db.get_user(access):
+        return JSONResponse({"ok": False}, status_code=400)
+    res = JSONResponse({"ok": True})
+    set_session(res, {"access_token": access, "refresh_token": refresh,
+                      "expires_in": int(body.get("expires_in") or 3600)})
+    return res
+
+
+# ---------------- Dashboard ----------------
+
+@router.get("/dashboard")
+async def dashboard(request: Request):
+    user, token = require_user(request)
+    events, _ = await db.select("events", {
+        "select": "id,slug,title,starts_at,status,ticket_types(quantity,sold),orders(total_kes,status)",
+        "organizer_id": f"eq.{user['id']}", "order": "starts_at.desc",
+    }, token)
+    for e in events:
+        e["capacity"] = sum(t["quantity"] for t in e["ticket_types"])
+        e["taken"] = sum(t["sold"] for t in e["ticket_types"])
+        e["revenue"] = sum(o["total_kes"] for o in e["orders"] if o["status"] == "paid")
+    return render(request, "dashboard/index.html", events=events)
+
+
+def event_fields(form) -> tuple[dict | None, str | None]:
+    title = str(form.get("title", "")).strip()
+    starts = fmt.from_local_input(form.get("starts_at"))
+    ends = fmt.from_local_input(form.get("ends_at"))
+    cover = str(form.get("cover_url", "")).strip()
+    if len(title) < 2:
+        return None, "Give the event a title."
+    if not starts:
+        return None, "Choose when the event starts."
+    if ends and ends < starts:
+        return None, "The end time must be after the start."
+    if cover and not cover.startswith("https://"):
+        return None, "The cover image link must start with https://"
+    return {
+        "title": title[:140],
+        "description": str(form.get("description", "")).strip()[:5000],
+        "venue": str(form.get("venue", "")).strip()[:200],
+        "city": str(form.get("city", "")).strip()[:100],
+        "starts_at": starts, "ends_at": ends, "cover_url": cover or None,
+    }, None
+
+
+def form_as_event(form) -> dict:
+    """Keeps what the organizer typed when a form has to be shown again with an error."""
+    ev = {k: str(form.get(k, "")) for k in ("title", "description", "venue", "city", "cover_url")}
+    ev["starts_at"] = fmt.from_local_input(form.get("starts_at"))
+    ev["ends_at"] = fmt.from_local_input(form.get("ends_at"))
+    return ev
+
+
+@router.get("/dashboard/events/new")
+async def new_event_page(request: Request):
+    require_user(request)
+    return render(request, "dashboard/new_event.html", ev={})
+
+
+@router.post("/dashboard/events/new")
+async def create_event(request: Request):
+    _, token = require_user(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    fields, error = event_fields(form)
+    if error:
+        return render(request, "dashboard/new_event.html", 400, ev=form_as_event(form), error=error)
+    base = fmt.slugify(fields["title"]) or "event"
+    if len(base) < 3:
+        base = f"{base}-event"
+    for attempt in range(5):
+        slug = base if attempt == 0 else f"{base}-{''.join(random.choices(string.ascii_lowercase + string.digits, k=4))}"
+        try:
+            ev = await db.insert("events", {**fields, "slug": slug}, token)
+            return RedirectResponse(f"/dashboard/events/{ev['id']}?created=1", status_code=303)
+        except db.DBError as e:
+            if e.code != "23505":  # anything but "link already taken"
+                return render(request, "dashboard/new_event.html", 400, ev=form_as_event(form),
+                              error=f"Could not create the event: {e.message}")
+    return render(request, "dashboard/new_event.html", 400, ev=form_as_event(form),
+                  error="Could not find a free link for this event. Try another title.")
+
+
+async def own_event(request: Request, event_id: str) -> tuple[dict, str]:
+    user, token = require_user(request)
+    try:
+        ev = await db.select_one("events", {
+            "id": f"eq.{event_id}",
+            "select": "id,slug,title,description,venue,city,starts_at,ends_at,cover_url,status,organizer_id",
+        }, token)
+    except db.DBError:
+        ev = None
+    if not ev or ev["organizer_id"] != user["id"]:
+        raise HTTPException(404)
+    return ev, token
+
+
+async def manage_page(request: Request, event_id: str, status_code: int = 200, **extra):
+    ev, token = await own_event(request, event_id)
+    types, _ = await db.select("ticket_types", {
+        "event_id": f"eq.{event_id}", "order": "sort_order",
+        "select": "id,name,description,price_kes,quantity,sold,max_per_order,sales_end_at",
+    }, token)
+    orders, _ = await db.select("orders", {
+        "event_id": f"eq.{event_id}", "order": "created_at.desc", "limit": "300",
+        "select": "id,buyer_name,buyer_email,buyer_phone,total_kes,status,mpesa_receipt,created_at,"
+                  "failure_reason,order_items(quantity,ticket_types(name))",
+    }, token)
+    issued = await db.count("tickets", {"event_id": f"eq.{event_id}"}, token)
+    checked_in = await db.count("tickets", {"event_id": f"eq.{event_id}", "checked_in_at": "not.is.null"}, token)
+    stats = {
+        "revenue": sum(o["total_kes"] for o in orders if o["status"] == "paid"),
+        "issued": issued, "checked_in": checked_in,
+        "pending": sum(1 for o in orders if o["status"] == "pending"),
+    }
+    refunds = [o for o in orders if o["status"] == "needs_refund"]
+    return render(request, "dashboard/event.html", status_code, ev=ev, types=types, orders=orders,
+                  stats=stats, refunds=refunds, created=request.query_params.get("created"),
+                  saved=request.query_params.get("saved"), **extra)
+
+
+@router.get("/dashboard/events/{event_id}")
+async def manage_event(request: Request, event_id: str):
+    return await manage_page(request, event_id)
+
+
+@router.post("/dashboard/events/{event_id}")
+async def save_event(request: Request, event_id: str):
+    _, token = await own_event(request, event_id)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    fields, error = event_fields(form)
+    if error:
+        return await manage_page(request, event_id, 400, details_error=error)
+    await db.update("events", {"id": f"eq.{event_id}"}, fields, token)
+    return RedirectResponse(f"/dashboard/events/{event_id}?saved=details#details", status_code=303)
+
+
+@router.post("/dashboard/events/{event_id}/status")
+async def set_status(request: Request, event_id: str):
+    _, token = await own_event(request, event_id)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    status = form.get("status")
+    if status not in ("draft", "published", "cancelled"):
+        raise HTTPException(400)
+    if status == "published" and not await db.count("ticket_types", {"event_id": f"eq.{event_id}"}, token):
+        return await manage_page(request, event_id, 400, status_error="Add at least one ticket type before publishing.")
+    await db.update("events", {"id": f"eq.{event_id}"}, {"status": status}, token)
+    return RedirectResponse(f"/dashboard/events/{event_id}?saved=status", status_code=303)
+
+
+@router.post("/dashboard/events/{event_id}/ticket-types")
+async def save_ticket_type(request: Request, event_id: str):
+    _, token = await own_event(request, event_id)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    tt_id = str(form.get("id", "")).strip()
+
+    def fail(msg: str):
+        return manage_page(request, event_id, 400, tt_error=msg, tt_editing=tt_id or "new",
+                           tt_form={k: form.get(k, "") for k in ("name", "description", "price_kes", "quantity", "max_per_order")})
+
+    name = str(form.get("name", "")).strip()
+    try:
+        price = int(str(form.get("price_kes", "")).strip())
+        quantity = int(str(form.get("quantity", "")).strip())
+        max_per = int(str(form.get("max_per_order", "") or "10").strip())
+    except ValueError:
+        return await fail("Price, quantity and max per order must be whole numbers.")
+    if not name:
+        return await fail("Name the ticket type, e.g. Regular or VIP.")
+    if not 0 <= price <= 250_000:
+        return await fail("Price must be between KES 0 (free) and KES 250,000.")
+    if not 1 <= quantity <= 100_000:
+        return await fail("How many tickets are available? (1 to 100,000)")
+    if not 1 <= max_per <= 50:
+        return await fail("Max per order must be between 1 and 50.")
+    fields = {"name": name[:80], "description": str(form.get("description", "")).strip()[:500],
+              "price_kes": price, "quantity": quantity, "max_per_order": max_per,
+              "sales_end_at": fmt.from_local_input(form.get("sales_end_at"))}
+    try:
+        if tt_id:
+            await db.update("ticket_types", {"id": f"eq.{tt_id}", "event_id": f"eq.{event_id}"}, fields, token)
+        else:
+            existing = await db.count("ticket_types", {"event_id": f"eq.{event_id}"}, token)
+            await db.insert("ticket_types", {**fields, "event_id": event_id, "sort_order": existing + 1}, token)
+    except db.DBError as e:
+        if "check" in e.message:
+            return await fail("You can't set the quantity below the number already sold or reserved.")
+        return await fail(f"Could not save: {e.message}")
+    return RedirectResponse(f"/dashboard/events/{event_id}?saved=tickets#tickets", status_code=303)
+
+
+@router.post("/dashboard/events/{event_id}/ticket-types/{tt_id}/delete")
+async def delete_ticket_type(request: Request, event_id: str, tt_id: str):
+    _, token = await own_event(request, event_id)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    try:
+        deleted = await db.delete("ticket_types", {"id": f"eq.{tt_id}", "event_id": f"eq.{event_id}"}, token)
+    except db.DBError:
+        deleted = []
+    if not deleted:
+        return await manage_page(request, event_id, 400,
+                                 tt_error="Ticket types with sales can't be deleted. Lower the quantity to the number sold instead.")
+    return RedirectResponse(f"/dashboard/events/{event_id}?saved=tickets#tickets", status_code=303)
+
+
+# ---------------- Check-in ----------------
+
+@router.get("/dashboard/events/{event_id}/scan")
+async def scan_page(request: Request, event_id: str):
+    ev, _ = await own_event(request, event_id)
+    return render(request, "dashboard/scan.html", ev=ev)
+
+
+@router.post("/dashboard/events/{event_id}/checkin")
+async def check_in(request: Request, event_id: str):
+    _, token = require_user(request)
+    check_csrf(request, request.headers.get("x-csrf-token"))
+    body = await request.json()
+    code = str(body.get("code", ""))[:40]
+    try:
+        result = await db.rpc("check_in_ticket", {"p_event_id": event_id, "p_code": code}, token)
+    except db.DBError as e:
+        return JSONResponse({"result": "error", "message": e.message}, status_code=400)
+    if result.get("checked_in_at"):
+        result["checked_in_time"] = fmt.time_only(result["checked_in_at"])
+    return result
+
+
+# ---------------- Export ----------------
+
+def _cell(value) -> str:
+    s = "" if value is None else str(value)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s  # block spreadsheet formulas
+
+
+@router.get("/dashboard/events/{event_id}/attendees.csv")
+async def attendees_csv(request: Request, event_id: str):
+    ev, token = await own_event(request, event_id)
+    tickets, _ = await db.select("tickets", {
+        "event_id": f"eq.{event_id}", "order": "created_at",
+        "select": "code,holder_name,checked_in_at,ticket_types(name),orders(buyer_email,buyer_phone,mpesa_receipt,paid_at)",
+    }, token)
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Ticket code", "Ticket type", "Name", "Email", "Phone", "M-Pesa receipt", "Paid at", "Checked in at"])
+    for t in tickets:
+        o = t["orders"]
+        w.writerow([_cell(x) for x in (t["code"], t["ticket_types"]["name"], t["holder_name"], o["buyer_email"],
+                                       o["buyer_phone"], o["mpesa_receipt"], fmt.event_date(o["paid_at"]),
+                                       fmt.event_date(t["checked_in_at"]))])
+    return Response("﻿" + out.getvalue(), media_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": f"attachment; filename=\"{quote(ev['slug'])}-attendees.csv\"",
+        "Cache-Control": "no-store",
+    })

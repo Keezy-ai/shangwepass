@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cover %}
+{% block title %}{{ ev.title }} · ShangwePass{% endblock %}
+{% block description %}{{ ev.description[:160] }}{% endblock %}
+{% block content %}
+{% set place = [ev.venue, ev.city]|select|join(", ") %}
+<div class="wrap" style="padding-top:32px;padding-bottom:48px">
+  {% if ev.status == "draft" %}
+    <p class="alert alert-warn" style="margin-bottom:16px">Preview: this event is a draft and only you can see it. Publish it from your dashboard to start selling.</p>
+  {% endif %}
+  {{ cover(ev, "ratio-21-9") }}
+  <div class="event-layout">
+    <div>
+      <p class="eyebrow" style="letter-spacing:.04em">{{ ev.starts_at|event_date }}</p>
+      <h1 class="event-title">{{ ev.title }}</h1>
+      {% if place %}<p class="muted" style="margin-top:8px;font-size:18px">{{ place }}</p>{% endif %}
+      <div class="facts">
+        <div class="card fact"><p class="k">Starts</p><p class="v">{{ ev.starts_at|event_date }}</p></div>
+        {% if ev.ends_at %}<div class="card fact"><p class="k">Ends</p><p class="v">{{ ev.ends_at|event_date }}</p></div>{% endif %}
+        {% if place %}<div class="card fact"><p class="k">Venue</p><p class="v">{{ place }}</p></div>{% endif %}
+      </div>
+      {% if ev.description %}<div class="description">{{ ev.description }}</div>{% endif %}
+    </div>
+
+    <aside class="sticky">
+      {% if ev.status == "cancelled" %}
+        <div class="card card-pad"><h2>Event cancelled</h2><p class="muted" style="margin-top:6px">Contact the organizer about refunds.</p></div>
+      {% elif ev.ended %}
+        <div class="card card-pad"><h2>This event has ended</h2><p class="muted" style="margin-top:6px">Ticket sales are closed.</p></div>
+      {% elif not ev.ticket_types %}
+        <div class="card card-pad"><h2>Tickets coming soon</h2><p class="muted" style="margin-top:6px">The organizer hasn't added tickets yet.</p></div>
+      {% else %}
+      {% set can_buy = ev.status == "published" %}
+      <form method="post" action="/e/{{ ev.slug }}/checkout" class="card" id="checkout" style="overflow:hidden">
+        <div class="picker-head"><h2 style="font-size:20px">Tickets</h2></div>
+        {% for t in ev.ticket_types %}
+        <div class="ticket-row">
+          <div class="info">
+            <p style="font-weight:600">{{ t.name }}</p>
+            <p class="price">{{ t.price_kes|kes }}</p>
+            {% if t.description %}<p class="muted small" style="margin-top:2px">{{ t.description }}</p>{% endif %}
+            {% if t.left <= 0 %}<p class="note">Sold out</p>
+            {% elif t.sales_over %}<p class="note">Sales ended</p>
+            {% elif t.left <= 20 %}<p class="note hot">Only {{ t.left }} left</p>{% endif %}
+          </div>
+          {% if can_buy and t.left > 0 and not t.sales_over %}
+            <label class="sr-only" for="q-{{ t.id }}">Number of {{ t.name }} tickets</label>
+            <select class="input qty" id="q-{{ t.id }}" name="qty_{{ t.id }}" data-price="{{ t.price_kes }}">
+              {% for n in range(0, t.max_pick + 1) %}<option value="{{ n }}" {% if picked.get(t.id) == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
+            </select>
+          {% endif %}
+        </div>
+        {% endfor %}
+        <div class="picker-body stack">
+          {% if not can_buy %}
+            <p class="muted small center">Sales open when the event is published.</p>
+          {% else %}
+          <div>
+            <label for="name">Full name</label>
+            <input class="input" id="name" name="name" required minlength="2" maxlength="120" autocomplete="name" value="{{ form.name or '' }}">
+          </div>
+          <div>
+            <label for="email">Email</label>
+            <input class="input" id="email" name="email" type="email" required autocomplete="email" value="{{ form.email or '' }}">
+          </div>
+          <div>
+            <label for="phone">M-Pesa phone number</label>
+            <input class="input" id="phone" name="phone" type="tel" inputmode="tel" required placeholder="0712 345 678" autocomplete="tel" value="{{ form.phone or '' }}">
+            <p class="hint">You'll get a prompt on this phone to enter your M-Pesa PIN.</p>
+          </div>
+          {% if error %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endif %}
+          <div class="total" style="border-top:1px solid var(--line);padding-top:16px">
+            <span class="muted" id="count">Total</span><strong id="total">KES 0</strong>
+          </div>
+          <button class="btn btn-primary btn-block" id="pay">Pay with M-Pesa</button>
+          <p class="hint center">Tickets are held for 15 minutes while you pay.</p>
+          {% endif %}
+        </div>
+      </form>
+      {% endif %}
+    </aside>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const form = document.getElementById("checkout");
+  if (!form) return;
+  const selects = [...form.querySelectorAll("select.qty")];
+  const total = document.getElementById("total"), count = document.getElementById("count"), pay = document.getElementById("pay");
+  const update = () => {
+    let sum = 0, n = 0;
+    selects.forEach(s => { n += +s.value; sum += +s.value * +s.dataset.price; });
+    if (!total) return;
+    total.textContent = "KES " + sum.toLocaleString("en-KE");
+    count.textContent = n ? `${n} ticket${n > 1 ? "s" : ""}` : "Total";
+    pay.textContent = n && sum === 0 ? "Get free tickets" : sum ? `Pay KES ${sum.toLocaleString("en-KE")} with M-Pesa` : "Pay with M-Pesa";
+  };
+  selects.forEach(s => s.addEventListener("change", update));
+  form.addEventListener("submit", e => {
+    if (!selects.some(s => +s.value > 0)) { e.preventDefault(); alert("Choose at least one ticket."); return; }
+    pay.disabled = true; pay.textContent = "Reserving your tickets…";
+  });
+  update();
+})();
+</script>
+{% endblock %}

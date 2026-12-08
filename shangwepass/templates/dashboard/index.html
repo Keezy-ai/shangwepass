@@ -1,0 +1,31 @@
+{% extends "dashboard/_layout.html" %}
+{% block title %}Your events · ShangwePass{% endblock %}
+{% block dash %}
+<div class="row between">
+  <h1 style="font-size:32px">Your events</h1>
+  <a href="/dashboard/events/new" class="btn btn-primary">+ New event</a>
+</div>
+{% if not events %}
+  <div class="card empty" style="margin-top:24px">
+    <p style="font:700 20px var(--display);color:var(--ink)">No events yet</p>
+    <p style="margin-top:4px">Create your first event, add ticket types and publish it to start selling.</p>
+    <a href="/dashboard/events/new" class="btn btn-primary" style="margin-top:20px">Create an event</a>
+  </div>
+{% else %}
+  <div class="card table-wrap" style="margin-top:24px">
+    <table>
+      <thead><tr><th>Event</th><th>Status</th><th class="num">Taken</th><th class="num">Revenue</th></tr></thead>
+      <tbody>
+        {% for e in events %}
+        <tr>
+          <td><a href="/dashboard/events/{{ e.id }}" style="font-weight:600">{{ e.title }}</a><p class="muted">{{ e.starts_at|event_date }}</p></td>
+          <td><span class="pill pill-{{ e.status }}">{{ e.status }}</span></td>
+          <td class="num">{{ e.taken }} / {{ e.capacity }}</td>
+          <td class="num" style="font-weight:600">{{ e.revenue|money }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endif %}
+{% endblock %}

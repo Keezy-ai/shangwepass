@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, errors %}
+{% block title %}Organizer sign in · ShangwePass{% endblock %}
+{% block content %}
+<div class="wrap login-layout">
+  <div>
+    <p class="eyebrow">For organizers</p>
+    <h1 style="margin-top:12px;font-size:40px">Sell tickets. Get paid by M-Pesa. Scan at the gate.</h1>
+    <ul class="checklist">
+      <li>✓ Create an event page in minutes</li>
+      <li>✓ VIP, Regular, Early bird, free tickets: your call</li>
+      <li>✓ Live sales, attendee list and CSV export</li>
+      <li>✓ Check guests in with your phone camera</li>
+    </ul>
+  </div>
+  <div class="card card-pad">
+    <div class="tabs">
+      <a href="/login?next={{ next|urlencode }}" class="{{ 'on' if mode == 'in' }}">Sign in</a>
+      <a href="/login?next={{ next|urlencode }}&mode=up" class="{{ 'on' if mode == 'up' }}" id="tab-up">Create account</a>
+    </div>
+    <form method="post" action="/login" class="stack">
+      {{ csrf_field() }}
+      <input type="hidden" name="next" value="{{ next }}">
+      <input type="hidden" name="mode" value="{{ mode }}">
+      <div><label for="email">Email</label><input class="input" id="email" name="email" type="email" required autocomplete="email" value="{{ email or '' }}"></div>
+      <div><label for="password">Password</label><input class="input" id="password" name="password" type="password" required {% if mode == "up" %}minlength="8" autocomplete="new-password"{% else %}autocomplete="current-password"{% endif %}></div>
+      {{ errors(error, message) }}
+      <button class="btn btn-dark btn-block">{{ "Sign in" if mode == "in" else "Create organizer account" }}</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

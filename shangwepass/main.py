@@ -1,0 +1,49 @@
+"""ShangwePass: event ticketing with M-Pesa."""
+import logging
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import HTTPException
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from urllib.parse import quote
+
+from . import db
+from .routes import organizer, public
+from .web import LoginRequired, SessionMiddleware, render
+
+logging.basicConfig(level=logging.INFO)
+
+app = FastAPI(title="ShangwePass", docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(SessionMiddleware)
+app.include_router(public.router)
+app.include_router(organizer.router)
+
+static_dir = Path(__file__).parent.parent / "public" / "static"
+app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
+
+@app.exception_handler(LoginRequired)
+async def to_login(request: Request, exc: LoginRequired):
+    return RedirectResponse(f"/login?next={quote(exc.next_path)}", status_code=303)
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    if request.url.path.startswith("/api/") or request.headers.get("content-type") == "application/json":
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
+    if not hasattr(request.state, "csrf"):
+        request.state.csrf = ""
+    title = "Page not found" if exc.status_code == 404 else "Something went wrong"
+    detail = "That page doesn't exist or the link is wrong." if exc.status_code == 404 else exc.detail
+    return render(request, "error.html", exc.status_code, title=title, detail=detail)
+
+
+@app.exception_handler(db.DBError)
+async def db_error(request: Request, exc: db.DBError):
+    logging.getLogger("shangwepass").error("Database error on %s: %s", request.url.path, exc.message)
+    if not hasattr(request.state, "csrf"):
+        request.state.csrf = ""
+    return render(request, "error.html", 500, title="Something went wrong",
+                  detail="We couldn't load this page. Please try again in a moment.")

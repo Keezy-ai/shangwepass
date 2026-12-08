@@ -1,0 +1,14 @@
+{% macro cover(ev, cls="") -%}
+  {% if ev.cover_url %}
+    <img src="{{ ev.cover_url }}" alt="" class="cover {{ cls }}">
+  {% else %}
+    <div class="cover cover-gen {{ cls }}" style="--h: {{ ev.hue }}"><span>{{ ev.title[:2]|upper }}</span></div>
+  {% endif %}
+{%- endmacro %}
+
+{% macro errors(error=None, ok=None) -%}
+  {% if error %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endif %}
+  {% if ok %}<p class="alert alert-ok" role="status">{{ ok }}</p>{% endif %}
+{%- endmacro %}
+
+{% macro csrf_field() -%}<input type="hidden" name="csrf" value="{{ csrf }}">{%- endmacro %}

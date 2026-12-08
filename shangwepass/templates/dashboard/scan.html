@@ -1,0 +1,95 @@
+{% extends "dashboard/_layout.html" %}
+{% block title %}Check-in · {{ ev.title }}{% endblock %}
+{% block dash %}
+<div style="max-width:520px;margin:0 auto" class="stack">
+  <a href="/dashboard/events/{{ ev.id }}" class="muted small" style="text-decoration:none">← {{ ev.title }}</a>
+  <h1 style="font-size:32px">Check-in</h1>
+  <div class="viewfinder">
+    <video id="video" playsinline muted hidden></video>
+    <canvas id="canvas" hidden></canvas>
+    <div class="frame" id="frame" hidden></div>
+    <div class="overlay" id="overlay">
+      <div>
+        <button class="btn btn-primary" id="start">Start camera</button>
+        <p class="small" id="cam-error" hidden style="margin-top:12px;opacity:.8">Camera blocked or unavailable. Allow camera access, or type codes below.</p>
+      </div>
+    </div>
+  </div>
+  <div id="result" class="scan-result" hidden role="status" aria-live="assertive"></div>
+  <form id="manual" class="row" style="flex-wrap:nowrap">
+    <label for="code" class="sr-only">Ticket code</label>
+    <input id="code" class="input mono" placeholder="SP-XXXXXX-XXXXXX" autocomplete="off" style="text-transform:uppercase">
+    <button class="btn btn-dark">Check in</button>
+  </form>
+  <p class="muted small center"><span id="count">0</span> checked in on this device</p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/jsQR.js"></script>
+<script>
+(() => {
+  const video = document.getElementById("video"), canvas = document.getElementById("canvas");
+  const result = document.getElementById("result"), countEl = document.getElementById("count");
+  let last = { code: "", at: 0 }, busy = false, count = 0;
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+  async function submit(code, force) {
+    const now = Date.now();
+    if (busy || (!force && code === last.code && now - last.at < 4000)) return;
+    busy = true; last = { code, at: now };
+    let r;
+    try {
+      const res = await fetch("/dashboard/events/{{ ev.id }}/checkin", {
+        method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": "{{ csrf }}" },
+        body: JSON.stringify({ code }),
+      });
+      r = await res.json();
+    } catch { r = { result: "error", message: "No connection" }; }
+    const titles = { ok: "✓ Welcome in", already_checked_in: "Already used", not_found: "✗ Invalid ticket",
+                     wrong_event: "✗ Ticket for another event", error: "✗ Error" };
+    const tone = r.result === "ok" ? "scan-ok" : r.result === "already_checked_in" ? "scan-warn" : "scan-bad";
+    result.className = "scan-result " + tone;
+    result.innerHTML = `<h2>${titles[r.result] || "✗ Error"}</h2>` +
+      (r.holder_name ? `<p style="font-size:18px;margin-top:4px">${esc(r.holder_name)} · ${esc(r.type)}</p>` : "") +
+      (r.checked_in_time ? `<p class="small">Checked in at ${esc(r.checked_in_time)}</p>` : "") +
+      (r.code ? `<p class="mono small" style="opacity:.8;margin-top:4px">${esc(r.code)}</p>` : "") +
+      (r.message ? `<p class="small">${esc(r.message)}</p>` : "");
+    result.hidden = false;
+    if (r.result === "ok") countEl.textContent = ++count;
+    if (navigator.vibrate) navigator.vibrate(r.result === "ok" ? 80 : [60, 60, 60]);
+    busy = false;
+  }
+
+  function tick() {
+    if (video.readyState === video.HAVE_ENOUGH_DATA) {
+      const w = 480, h = Math.round(video.videoHeight / video.videoWidth * w) || 360;
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(video, 0, 0, w, h);
+      const qr = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "dontInvert" });
+      if (qr && qr.data) submit(qr.data);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  document.getElementById("start").addEventListener("click", async e => {
+    e.target.disabled = true; e.target.textContent = "Starting camera…";
+    try {
+      video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+      await video.play();
+      video.hidden = false; document.getElementById("frame").hidden = false; document.getElementById("overlay").hidden = true;
+      requestAnimationFrame(tick);
+    } catch {
+      e.target.disabled = false; e.target.textContent = "Start camera";
+      document.getElementById("cam-error").hidden = false;
+    }
+  });
+
+  document.getElementById("manual").addEventListener("submit", e => {
+    e.preventDefault();
+    const input = document.getElementById("code");
+    if (input.value.trim()) { submit(input.value.trim(), true); input.value = ""; }
+  });
+})();
+</script>
+{% endblock %}

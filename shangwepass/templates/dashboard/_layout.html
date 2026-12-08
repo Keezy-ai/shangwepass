@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field %}
+{% block content %}
+<div class="wrap" style="padding-bottom:48px">
+  <div class="dash-head">
+    <a href="/dashboard" style="font:700 18px var(--display);text-decoration:none">Organizer dashboard</a>
+    <div class="row muted small">
+      <span>{{ user.email }}</span>
+      <form method="post" action="/logout">{{ csrf_field() }}<button class="btn btn-ghost btn-sm">Sign out</button></form>
+    </div>
+  </div>
+  {% block dash %}{% endblock %}
+</div>
+{% endblock %}

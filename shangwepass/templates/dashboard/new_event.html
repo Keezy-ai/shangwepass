@@ -1,0 +1,10 @@
+{% extends "dashboard/_layout.html" %}
+{% block title %}New event · ShangwePass{% endblock %}
+{% block dash %}
+<div class="narrow" style="margin:0">
+  <h1 style="font-size:32px">New event</h1>
+  <p class="muted" style="margin:6px 0 24px">It starts as a draft. Add ticket types next, then publish.</p>
+  {% set action = "/dashboard/events/new" %}{% set button = "Create event" %}{% set ok = None %}
+  {% include "dashboard/_event_form.html" %}
+</div>
+{% endblock %}

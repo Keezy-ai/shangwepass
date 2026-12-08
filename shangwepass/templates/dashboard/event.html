@@ -1,0 +1,123 @@
+{% extends "dashboard/_layout.html" %}
+{% from "_macros.html" import csrf_field, errors %}
+{% block title %}{{ ev.title }} · ShangwePass{% endblock %}
+{% block dash %}
+<div class="stack" style="--gap:40px">
+  {% if created %}<p class="alert alert-ok">Event created. Next: add your ticket types below, then publish.</p>{% endif %}
+
+  <div class="row between" style="align-items:flex-start">
+    <div>
+      <div class="row"><span class="pill pill-{{ ev.status }}">{{ ev.status }}</span><span class="muted small">{{ ev.starts_at|event_date }}</span></div>
+      <h1 style="margin-top:8px;font-size:32px">{{ ev.title }}</h1>
+      <a href="/e/{{ ev.slug }}" target="_blank" class="small" style="color:var(--flame)">{{ "View public page" if ev.status == "published" else "Preview page" }} ↗</a>
+    </div>
+    <div class="row">
+      <a href="/dashboard/events/{{ ev.id }}/scan" class="btn btn-dark">Scan tickets</a>
+      <a href="/dashboard/events/{{ ev.id }}/attendees.csv" class="btn btn-ghost">Download attendees (CSV)</a>
+    </div>
+  </div>
+
+  <div class="card card-pad row between">
+    <p class="muted small" style="max-width:520px">
+      {% if ev.status == "draft" %}Draft: only you can see this event. Publish it to start selling.
+      {% elif ev.status == "published" %}Live: anyone with the link can buy tickets.
+      {% else %}Cancelled: sales are closed. Refund paid buyers via M-Pesa.{% endif %}
+    </p>
+    <div class="row">
+      {% if ev.status != "published" %}
+        <form method="post" action="/dashboard/events/{{ ev.id }}/status">{{ csrf_field() }}<input type="hidden" name="status" value="published">
+          <button class="btn btn-primary">{{ "Re-open sales" if ev.status == "cancelled" else "Publish" }}</button></form>
+      {% else %}
+        <form method="post" action="/dashboard/events/{{ ev.id }}/status" onsubmit="return confirm('Hide this event and pause sales?')">{{ csrf_field() }}<input type="hidden" name="status" value="draft">
+          <button class="btn btn-ghost">Unpublish</button></form>
+      {% endif %}
+      {% if ev.status != "cancelled" %}
+        <form method="post" action="/dashboard/events/{{ ev.id }}/status" onsubmit="return confirm('Cancel this event? Sales stop and buyers will see it is cancelled.')">{{ csrf_field() }}<input type="hidden" name="status" value="cancelled">
+          <button class="btn btn-ghost btn-danger">Cancel event</button></form>
+      {% endif %}
+    </div>
+    {% if status_error %}<p class="alert alert-error" style="width:100%">{{ status_error }}</p>{% endif %}
+  </div>
+
+  <div class="stats">
+    <div class="card stat"><p class="eyebrow" style="color:var(--ink-soft)">Revenue</p><p class="v">{{ stats.revenue|money }}</p></div>
+    <div class="card stat"><p class="eyebrow" style="color:var(--ink-soft)">Tickets issued</p><p class="v">{{ stats.issued }}</p></div>
+    <div class="card stat"><p class="eyebrow" style="color:var(--ink-soft)">Checked in</p><p class="v">{{ stats.checked_in }} / {{ stats.issued }}</p></div>
+    <div class="card stat"><p class="eyebrow" style="color:var(--ink-soft)">Awaiting payment</p><p class="v">{{ stats.pending }}</p></div>
+  </div>
+
+  {% if refunds %}
+  <div class="refunds">
+    <h2 style="font:600 16px var(--sans);color:var(--flame-dark)">{{ refunds|length }} payment{{ "s" if refunds|length > 1 }} need a refund</h2>
+    <p class="muted small" style="margin-top:4px">These buyers paid but couldn't get tickets (they paid too little, or paid after their hold expired and the tickets sold out). Refund them via M-Pesa.</p>
+    <ul class="small">{% for o in refunds %}<li><strong>{{ o.buyer_name }}</strong> · {{ o.buyer_phone }} · receipt {{ o.mpesa_receipt or "—" }} · {{ o.failure_reason }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  <section id="tickets">
+    <h2 style="font-size:24px">Tickets</h2>
+    {% if saved == "tickets" %}<p class="alert alert-ok" style="margin-top:12px">Tickets saved.</p>{% endif %}
+    {% if tt_error %}<p class="alert alert-error" style="margin-top:12px" role="alert">{{ tt_error }}</p>{% endif %}
+    <div class="stack" style="margin-top:16px">
+      {% for t in types %}
+      <details class="card tt-edit" {% if tt_editing == t.id %}open{% endif %}>
+        <summary class="tt-item">
+          <div class="info">
+            <p style="font-weight:600">{{ t.name }} <span style="color:var(--flame);margin-left:6px">{{ t.price_kes|kes }}</span></p>
+            <p class="muted small">{{ t.sold }} of {{ t.quantity }} taken · max {{ t.max_per_order }} per order{% if t.sales_end_at %} · sales end {{ t.sales_end_at|event_date }}{% endif %}</p>
+            <div class="bar"><span style="width:{{ [100, (t.sold * 100 / ([t.quantity, 1]|max))|round]|min }}%"></span></div>
+          </div>
+          <span class="btn btn-ghost btn-sm">Edit</span>
+        </summary>
+        <div style="padding:0 20px 20px">
+          {% set f = tt_form if tt_editing == t.id and tt_form else t %}
+          {% with tt=t, f=f %}{% include "dashboard/_tt_form.html" %}{% endwith %}
+          {% if t.sold == 0 %}
+          <form method="post" action="/dashboard/events/{{ ev.id }}/ticket-types/{{ t.id }}/delete" style="margin-top:8px" onsubmit="return confirm('Delete {{ t.name|e }}?')">
+            {{ csrf_field() }}<button class="btn btn-ghost btn-sm btn-danger">Delete this ticket type</button>
+          </form>
+          {% endif %}
+        </div>
+      </details>
+      {% endfor %}
+      <details class="card tt-edit" {% if not types or tt_editing == "new" %}open{% endif %}>
+        <summary class="tt-item"><span class="btn btn-ghost">+ Add ticket type</span></summary>
+        <div style="padding:0 20px 20px">
+          {% with tt=None, f=(tt_form if tt_editing == "new" else {}) %}{% include "dashboard/_tt_form.html" %}{% endwith %}
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section>
+    <h2 style="font-size:24px">Orders</h2>
+    {% if not orders %}
+      <p class="card card-pad muted" style="margin-top:16px">No orders yet.</p>
+    {% else %}
+    <div class="card table-wrap" style="margin-top:16px">
+      <table>
+        <thead><tr><th>Buyer</th><th>Tickets</th><th>Status</th><th>M-Pesa</th><th class="num">Total</th></tr></thead>
+        <tbody>
+          {% for o in orders %}
+          <tr>
+            <td><p style="font-weight:500">{{ o.buyer_name }}</p><p class="muted">{{ o.buyer_email }} · {{ o.buyer_phone }}</p></td>
+            <td class="muted">{% for i in o.order_items %}{{ i.quantity }}× {{ i.ticket_types.name }}{{ ", " if not loop.last }}{% endfor %}</td>
+            <td><span class="pill pill-{{ o.status }}">{{ o.status|replace("_", " ") }}</span></td>
+            <td class="mono small">{{ o.mpesa_receipt or "—" }}</td>
+            <td class="num">{{ o.total_kes|kes }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+
+  <section id="details" class="narrow" style="margin-left:0">
+    <h2 style="font-size:24px;margin-bottom:16px">Event details</h2>
+    {% set action = "/dashboard/events/" ~ ev.id %}{% set button = "Save changes" %}
+    {% set error = details_error %}{% set ok = "Saved." if saved == "details" else None %}
+    {% include "dashboard/_event_form.html" %}
+  </section>
+</div>
+{% endblock %}

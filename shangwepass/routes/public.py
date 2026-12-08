@@ -1,0 +1,223 @@
+"""Pages and APIs for ticket buyers, plus the M-Pesa callback."""
+import base64
+import hmac
+import logging
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+
+import qrcode
+import qrcode.image.svg
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+
+from .. import db, fmt
+from ..config import settings
+from ..mpesa import MpesaError
+from ..payments import reconcile, request_payment
+from ..web import render
+
+router = APIRouter()
+log = logging.getLogger("shangwepass")
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+
+EVENT_FIELDS = ("id,slug,title,description,venue,city,starts_at,ends_at,cover_url,status,"
+                "ticket_types(id,name,description,price_kes,quantity,sold,max_per_order,sales_end_at,sort_order)")
+
+
+def cover_hue(title: str) -> int:
+    """Colour for a generated cover, picked from the title so each event looks distinct."""
+    hues = [12, 35, 160, 265, 330, 200]
+    return hues[sum(map(ord, title)) % len(hues)]
+
+
+def summarize(ev: dict) -> dict:
+    tts = ev.get("ticket_types") or []
+    prices = [t["price_kes"] for t in tts]
+    ev["from_price"] = min(prices) if prices else None
+    ev["left"] = sum(t["quantity"] - t["sold"] for t in tts)
+    ev["hue"] = cover_hue(ev["title"])
+    return ev
+
+
+@router.get("/")
+async def home(request: Request):
+    since = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
+    events, _ = await db.select("events", {
+        "select": "slug,title,venue,city,starts_at,cover_url,status,ticket_types(price_kes,quantity,sold)",
+        "status": "eq.published", "starts_at": f"gte.{since}", "order": "starts_at", "limit": "60",
+    })
+    return render(request, "home.html", events=[summarize(e) for e in events])
+
+
+async def load_event(slug: str, token: str | None = None) -> dict | None:
+    params = {"slug": f"eq.{slug}", "select": EVENT_FIELDS}
+    try:
+        ev = await db.select_one("events", params, token)
+    except db.DBError:  # expired organizer token: fall back to the public view
+        ev = await db.select_one("events", params)
+    if not ev:
+        return None
+    now = datetime.now(timezone.utc)
+    ends = fmt.parse_dt(ev["ends_at"]) or fmt.parse_dt(ev["starts_at"]) + timedelta(hours=12)
+    ev["ended"] = ends < now
+    for t in ev["ticket_types"]:
+        t["left"] = t["quantity"] - t["sold"]
+        t["sales_over"] = bool(t["sales_end_at"]) and fmt.parse_dt(t["sales_end_at"]) < now
+        t["max_pick"] = max(0, min(t["left"], t["max_per_order"]))
+    ev["ticket_types"].sort(key=lambda t: (t["sort_order"], t["price_kes"]))
+    return summarize(ev)
+
+
+@router.get("/e/{slug}")
+async def event_page(request: Request, slug: str):
+    ev = await load_event(slug, request.cookies.get("sp_access"))
+    if not ev:
+        raise HTTPException(404)
+    return render(request, "event.html", ev=ev, form={}, picked={})
+
+
+@router.post("/e/{slug}/checkout")
+async def checkout(request: Request, slug: str):
+    form = await request.form()
+    ev = await load_event(slug)
+    if not ev:
+        raise HTTPException(404)
+    picked = {}
+    for t in ev["ticket_types"]:
+        try:
+            q = int(form.get(f"qty_{t['id']}", 0) or 0)
+        except ValueError:
+            q = 0
+        if q > 0:
+            picked[t["id"]] = q
+    values = {k: str(form.get(k, "")).strip() for k in ("name", "email", "phone")}
+
+    def fail(message: str):
+        return render(request, "event.html", status_code=400, ev=ev, form=values, picked=picked, error=message)
+
+    if not picked:
+        return fail("Choose at least one ticket.")
+    phone = fmt.normalize_phone(values["phone"])
+    if not phone:
+        return fail("Enter a Safaricom number like 0712 345 678.")
+    try:
+        order = await db.rpc("create_order", {
+            "p_event_id": ev["id"],
+            "p_items": [{"ticket_type_id": k, "quantity": v} for k, v in picked.items()],
+            "p_buyer_name": values["name"][:120],
+            "p_buyer_email": values["email"][:200],
+            "p_buyer_phone": phone,
+        })
+    except db.DBError as e:
+        return fail(fmt.friendly_error(e.message))
+
+    if order["status"] == "pending":
+        try:
+            await request_payment(order["order_id"])
+        except (MpesaError, db.DBError) as e:
+            # Tickets stay held; the buyer can resend the prompt from the order page.
+            log.error("STK push failed for %s: %s", order["order_id"], e)
+    return RedirectResponse(f"/orders/{order['order_id']}?t={order['access_token']}", status_code=303)
+
+
+def qr_svg(text: str) -> str:
+    img = qrcode.make(text, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=1,
+                      error_correction=qrcode.constants.ERROR_CORRECT_M)
+    return "data:image/svg+xml;base64," + base64.b64encode(img.to_string()).decode()
+
+
+async def fetch_order(order_id: str, token: str) -> dict | None:
+    if not UUID.match(order_id) or not UUID.match(token or ""):
+        return None
+    return await db.rpc("get_order", {"p_order_id": order_id, "p_access_token": token})
+
+
+@router.get("/orders/{order_id}")
+async def order_page(request: Request, order_id: str, t: str = "", msg: str = ""):
+    order = await fetch_order(order_id, t)
+    if not order:
+        raise HTTPException(404)
+    if order["status"] == "pending":
+        await reconcile(order_id)
+        order = await fetch_order(order_id, t)
+    for ticket in order["tickets"]:
+        ticket["qr"] = qr_svg(ticket["code"])
+    messages = {"resent": "We sent a new M-Pesa prompt to your phone.",
+                "resend_failed": "We couldn't reach M-Pesa. Wait a moment and try again."}
+    return render(request, "order.html", order=order, token=t, message=messages.get(msg),
+                  place=", ".join(x for x in (order["event"]["venue"], order["event"]["city"]) if x))
+
+
+@router.get("/api/orders/{order_id}")
+async def order_status(order_id: str, t: str = ""):
+    """Polled by the order page while the buyer approves the payment on their phone."""
+    order = await fetch_order(order_id, t)
+    if not order:
+        return JSONResponse({"error": "Not found"}, status_code=404)
+    if order["status"] == "pending":
+        await reconcile(order_id)
+        order = await fetch_order(order_id, t)
+    return JSONResponse({"status": order["status"]}, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/orders/{order_id}/retry")
+async def retry_payment(order_id: str, t: str = Form("")):
+    if not await fetch_order(order_id, t):
+        raise HTTPException(404)
+    try:
+        await request_payment(order_id)
+        msg = "resent"
+    except (MpesaError, db.DBError) as e:
+        log.error("Resend failed for %s: %s", order_id, e)
+        msg = "resend_failed"
+    return RedirectResponse(f"/orders/{order_id}?t={t}&msg={msg}", status_code=303)
+
+
+@router.post("/orders/{order_id}/simulate")
+async def simulate_payment(order_id: str, t: str = Form(""), outcome: str = Form("paid")):
+    """Test mode only: pretend M-Pesa confirmed or declined the payment."""
+    if settings.mode != "mock":
+        raise HTTPException(404)
+    if not await fetch_order(order_id, t):
+        raise HTTPException(404)
+    o = await db.select_one("orders", {"id": f"eq.{order_id}", "select": "mpesa_checkout_request_id,total_kes"}, admin=True)
+    if o and o["mpesa_checkout_request_id"]:
+        if outcome == "failed":
+            await db.rpc("mark_order_failed", {"p_checkout_request_id": o["mpesa_checkout_request_id"],
+                                               "p_reason": "Request cancelled by user"}, admin=True)
+        else:
+            await db.rpc("mark_order_paid", {"p_checkout_request_id": o["mpesa_checkout_request_id"],
+                                             "p_receipt": "TEST" + secrets.token_hex(3).upper(),
+                                             "p_amount": o["total_kes"]}, admin=True)
+    return RedirectResponse(f"/orders/{order_id}?t={t}", status_code=303)
+
+
+@router.post("/api/mpesa/callback")
+async def mpesa_callback(request: Request, secret: str = ""):
+    """Safaricom calls this when the buyer approves or cancels the M-Pesa prompt."""
+    expected = settings.mpesa_callback_secret
+    if not expected or not hmac.compare_digest(secret.encode(), expected.encode()):
+        return JSONResponse({"ResultCode": 1, "ResultDesc": "Rejected"}, status_code=401)
+    try:
+        cb = (await request.json())["Body"]["stkCallback"]
+        checkout_id = cb["CheckoutRequestID"]
+    except (ValueError, KeyError, TypeError):
+        return JSONResponse({"ResultCode": 1, "ResultDesc": "Bad payload"}, status_code=400)
+
+    if cb.get("ResultCode") == 0:
+        meta = {i["Name"]: i.get("Value") for i in cb.get("CallbackMetadata", {}).get("Item", [])}
+        try:
+            result = await db.rpc("mark_order_paid", {
+                "p_checkout_request_id": checkout_id,
+                "p_receipt": str(meta["MpesaReceiptNumber"]) if meta.get("MpesaReceiptNumber") else None,
+                "p_amount": int(float(meta.get("Amount") or 0)),
+            }, admin=True)
+        except db.DBError as e:
+            log.error("mark_order_paid failed for %s: %s", checkout_id, e.message)
+            return JSONResponse({"ResultCode": 1, "ResultDesc": "Retry"}, status_code=500)
+        log.info("M-Pesa payment %s: %s", checkout_id, result)
+    else:
+        await db.rpc("mark_order_failed", {"p_checkout_request_id": checkout_id,
+                                           "p_reason": cb.get("ResultDesc", "Payment failed")}, admin=True)
+    return {"ResultCode": 0, "ResultDesc": "Accepted"}

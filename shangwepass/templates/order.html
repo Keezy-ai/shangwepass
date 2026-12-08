@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field %}
+{% block title %}Your tickets · ShangwePass{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<div class="wrap narrow" style="padding-top:40px;padding-bottom:48px">
+  {% if order.status == "pending" %}
+    <div class="card card-pad center" style="padding:40px 24px">
+      <div class="status-dot"></div>
+      <h1 style="margin-top:20px;font-size:32px">Check your phone</h1>
+      <p class="muted" style="max-width:460px;margin:8px auto 0">
+        We sent an M-Pesa prompt to <strong style="color:var(--ink)">{{ order.buyer_phone }}</strong> for
+        <strong style="color:var(--ink)">{{ order.total_kes|money }}</strong>. Enter your PIN to confirm. This page updates by itself.
+      </p>
+      <p class="muted small" style="margin-top:12px">Your tickets are held until {{ order.expires_at|time_only }}.</p>
+      <form method="post" action="/orders/{{ order.id }}/retry" style="margin-top:24px">
+        <input type="hidden" name="t" value="{{ token }}">
+        <button class="btn btn-ghost">Didn't get it? Resend prompt</button>
+      </form>
+      {% if message %}<p class="small" style="margin-top:12px" role="status">{{ message }}</p>{% endif %}
+      {% if payments_mode == "mock" %}
+      <div class="test-box small">
+        <p style="font-weight:600">Test mode: no real M-Pesa</p>
+        <div class="row" style="justify-content:center;margin-top:12px">
+          <form method="post" action="/orders/{{ order.id }}/simulate"><input type="hidden" name="t" value="{{ token }}"><input type="hidden" name="outcome" value="paid"><button class="btn btn-dark">Simulate payment</button></form>
+          <form method="post" action="/orders/{{ order.id }}/simulate"><input type="hidden" name="t" value="{{ token }}"><input type="hidden" name="outcome" value="failed"><button class="btn btn-ghost">Simulate cancel</button></form>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+
+  {% elif order.status in ("failed", "expired") %}
+    <div class="card card-pad center" style="padding:40px 24px">
+      <h1 style="font-size:32px">{{ "Payment not completed" if order.status == "failed" else "Order expired" }}</h1>
+      <p class="muted" style="margin-top:8px">
+        {% if order.status == "failed" %}{{ order.failure_reason or "The M-Pesa payment was cancelled or failed." }}
+        {% else %}The 15 minute hold on your tickets ran out before payment arrived.{% endif %}
+        No money was taken and the tickets have been released.
+      </p>
+      <a href="/e/{{ order.event.slug }}" class="btn btn-primary" style="margin-top:24px">Try again</a>
+    </div>
+
+  {% elif order.status in ("needs_refund", "refunded") %}
+    <div class="card card-pad center" style="padding:40px 24px">
+      <h1 style="font-size:32px">{{ "Order refunded" if order.status == "refunded" else "We received your payment, but…" }}</h1>
+      <p class="muted" style="margin-top:8px">
+        {{ order.failure_reason or "There was a problem with this order." }}
+        {% if order.status == "needs_refund" %}The organizer will refund you.{% endif %}
+        M-Pesa receipt: <strong>{{ order.mpesa_receipt or "—" }}</strong>.
+      </p>
+    </div>
+
+  {% else %}
+    <div class="center">
+      <p class="eyebrow" style="color:var(--leaf)">Payment confirmed</p>
+      <h1 style="margin-top:8px;font-size:40px">You're going, {{ order.buyer_name.split(" ")[0] }}!</h1>
+      <p class="muted" style="margin-top:8px">Show these QR codes at the entrance. Bookmark this page or screenshot your tickets.</p>
+      <button class="btn btn-ghost no-print" style="margin-top:16px" onclick="window.print()">Print / save as PDF</button>
+    </div>
+    <div class="stack" style="margin-top:32px">
+      {% for t in order.tickets %}
+      <div class="card ticket">
+        <div class="stub">
+          <p class="eyebrow" style="letter-spacing:.06em">{{ t.type }} · Ticket {{ loop.index }} of {{ loop.length }}</p>
+          <h3>{{ order.event.title }}</h3>
+          <p class="muted" style="margin-top:8px">{{ order.event.starts_at|event_date }}</p>
+          {% if place %}<p class="muted">{{ place }}</p>{% endif %}
+          <p style="margin-top:16px" class="small">Holder: <strong>{{ t.holder_name }}</strong></p>
+          {% if t.checked_in_at %}<p class="pill pill-cancelled" style="margin-top:8px">Used at entry</p>{% endif %}
+        </div>
+        <div class="qr">
+          <img src="{{ t.qr }}" alt="QR code for ticket {{ t.code }}">
+          <code class="mono" style="font-weight:600;letter-spacing:.06em">{{ t.code }}</code>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <div class="card card-pad summary small" style="margin-top:32px">
+    <h2 style="font-size:16px;font-family:var(--sans)">Order summary</h2>
+    <dl>
+      <dt>Event</dt><dd><a href="/e/{{ order.event.slug }}">{{ order.event.title }}</a></dd>
+      {% for i in order["items"] %}<dt>{{ i.quantity }} × {{ i.name }}</dt><dd>{{ (i.quantity * i.unit_price_kes)|kes }}</dd>{% endfor %}
+      <dt style="color:var(--ink);font-weight:600">Total</dt><dd style="font-weight:600">{{ order.total_kes|money }}</dd>
+      {% if order.mpesa_receipt %}<dt>M-Pesa receipt</dt><dd>{{ order.mpesa_receipt }}</dd>{% endif %}
+      <dt>Order</dt><dd class="mono">{{ order.id[:8]|upper }}</dd>
+    </dl>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+{% if order.status == "pending" %}
+<script>
+(() => {
+  const url = "/api/orders/{{ order.id }}?t={{ token }}";
+  const timer = setInterval(async () => {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) return;
+      const { status } = await res.json();
+      if (status !== "pending") { clearInterval(timer); location.replace("/orders/{{ order.id }}?t={{ token }}"); }
+    } catch {}
+  }, 4000);
+})();
+</script>
+{% endif %}
+{% endblock %}

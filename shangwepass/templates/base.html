@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}ShangwePass — Event tickets with M-Pesa{% endblock %}</title>
+  <meta name="description" content="{% block description %}Discover events in Kenya and buy tickets in seconds with M-Pesa.{% endblock %}">
+  {% block head %}{% endblock %}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23f2542d'/><text x='16' y='23' font-size='19' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'>S</text></svg>">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="wrap">
+      <a href="/" class="logo"><span class="logo-mark">S</span><span>Shangwe<em>Pass</em></span></a>
+      <div class="nav-links">
+        <a href="/">Events</a>
+        <a href="/dashboard">For organizers</a>
+      </div>
+    </nav>
+  </header>
+  <main>{% block content %}{% endblock %}</main>
+  <footer class="site-footer">ShangwePass · Tickets paid with M-Pesa · Made in Kenya</footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
