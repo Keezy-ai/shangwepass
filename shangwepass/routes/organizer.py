@@ -107,7 +107,8 @@ async def dashboard(request: Request):
         e["capacity"] = sum(t["quantity"] for t in e["ticket_types"])
         e["taken"] = sum(t["sold"] for t in e["ticket_types"])
         e["revenue"] = sum(o["total_kes"] for o in e["orders"] if o["status"] == "paid")
-    return render(request, "dashboard/index.html", events=events)
+    is_admin = await db.rpc("is_platform_admin", {}, token)
+    return render(request, "dashboard/index.html", events=events, is_admin=is_admin)
 
 
 def event_fields(form) -> tuple[dict | None, str | None]:

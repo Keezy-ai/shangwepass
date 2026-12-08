@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from urllib.parse import quote
 
 from . import db
-from .routes import organizer, public
+from .routes import admin, organizer, public
 from .web import LoginRequired, SessionMiddleware, render
 
 logging.basicConfig(level=logging.INFO)
@@ -18,6 +18,7 @@ app = FastAPI(title="ShangwePass", docs_url=None, redoc_url=None, openapi_url=No
 app.add_middleware(SessionMiddleware)
 app.include_router(public.router)
 app.include_router(organizer.router)
+app.include_router(admin.router)
 
 # Locally, serve /static from public/static. On Vercel that folder is served by the CDN
 # and isn't bundled with the function, so it may not exist here.

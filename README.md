@@ -29,6 +29,7 @@ button, so you can test everything before you have M-Pesa keys.
 | `shangwepass/templates/` | HTML pages |
 | `public/static/` | CSS and the QR scanner library (jsQR) |
 | `supabase/schema.sql` | Database tables, access rules and order functions |
+| `supabase/admin.sql` | Platform admin page (`/admin`): who is an admin, and the admin-only functions |
 
 The money logic lives in the database (`supabase/schema.sql`). Ticket prices are always read from the
 database, stock is reserved so tickets can't be oversold, unpaid orders release their seats after
@@ -47,7 +48,8 @@ must be your public https address. If a callback is lost, the order page asks Sa
 
 ## Setting up a new Supabase project
 
-1. SQL Editor: paste and run `supabase/schema.sql`.
+1. SQL Editor: paste and run `supabase/schema.sql`, then `supabase/admin.sql`.
+   To make an account an admin, run the `insert into public.platform_admins` line at the top of `admin.sql`.
 2. Project Settings → Data API: expose the `public` schema.
 3. Authentication → URL Configuration: set Site URL to your `APP_URL`.
 

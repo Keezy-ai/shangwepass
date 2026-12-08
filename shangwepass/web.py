@@ -62,7 +62,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
 
         access = request.cookies.get(ACCESS)
         refresh = request.cookies.get(REFRESH)
-        needs_user = request.url.path.startswith(("/dashboard", "/login", "/auth"))
+        needs_user = request.url.path.startswith(("/dashboard", "/admin", "/login", "/auth"))
         if needs_user and (access or refresh):
             if refresh and (not access or _jwt_exp(access) < time.time() + 60):
                 try:

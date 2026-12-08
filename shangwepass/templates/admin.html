@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field with context %}
+{% block title %}Admin · ShangwePass{% endblock %}
+{% block content %}
+{% set t = d.totals %}
+<div class="wrap" style="padding-bottom:48px">
+  <div class="dash-head">
+    <span style="font:700 18px var(--display)">ShangwePass admin</span>
+    <div class="row muted small">
+      <a href="/dashboard">My events</a>
+      <span>{{ user.email }}</span>
+      <form method="post" action="/logout">{{ csrf_field() }}<button class="btn btn-ghost btn-sm">Sign out</button></form>
+    </div>
+  </div>
+
+  {% if message %}<p class="alert alert-ok" style="margin-bottom:16px">{{ message }}</p>{% endif %}
+  {% if t.needs_refund %}
+  <div class="refunds" style="margin-bottom:16px">
+    <strong>{{ t.needs_refund }} order{{ "s" if t.needs_refund != 1 }} need{{ "" if t.needs_refund != 1 else "s" }} a refund.</strong>
+    <span class="muted">The buyer paid but the tickets were gone. Refund them from your M-Pesa portal.</span>
+    <a href="/admin?tab=orders&q=needs_refund" class="btn btn-ghost btn-sm" style="margin-left:8px">Show</a>
+  </div>
+  {% endif %}
+
+  <div class="stats">
+    <div class="card stat"><p class="label">Total sales</p><p class="v">{{ t.revenue|money }}</p><p class="small muted">{{ t.revenue_30d|money }} in the last 30 days</p></div>
+    <div class="card stat"><p class="label">Paid orders</p><p class="v">{{ t.paid_orders }}</p><p class="small muted">{{ t.tickets }} tickets issued</p></div>
+    <div class="card stat"><p class="label">Events</p><p class="v">{{ t.events }}</p><p class="small muted">{{ t.published }} live now</p></div>
+    <div class="card stat"><p class="label">Organizers</p><p class="v">{{ t.organizers }}</p><p class="small muted">{{ t.checked_in }} guests checked in</p></div>
+  </div>
+
+  <div class="row between" style="margin-top:32px">
+    <div class="tabs" style="grid-template-columns:repeat(3,auto);margin:0">
+      <a href="/admin?tab=events" class="{{ 'on' if tab == 'events' }}">Events ({{ d.events|length }})</a>
+      <a href="/admin?tab=organizers" class="{{ 'on' if tab == 'organizers' }}">Organizers ({{ d.organizers|length }})</a>
+      <a href="/admin?tab=orders" class="{{ 'on' if tab == 'orders' }}">Orders ({{ d.orders|length }})</a>
+    </div>
+    <form method="get" action="/admin" class="row">
+      <input type="hidden" name="tab" value="{{ tab }}">
+      <input class="input" name="q" value="{{ q }}" placeholder="Search name, phone, receipt…" style="width:260px">
+      <button class="btn btn-ghost">Search</button>
+      {% if q %}<a href="/admin?tab={{ tab }}" class="small">Clear</a>{% endif %}
+    </form>
+  </div>
+
+  <div class="card table-wrap" style="margin-top:16px">
+  {% if tab == "events" %}
+    <table>
+      <thead><tr><th>Event</th><th>Organizer</th><th>Status</th><th class="num">Sold</th><th class="num">Sales</th><th></th></tr></thead>
+      <tbody>
+      {% for e in d.events %}
+        <tr>
+          <td><a href="/e/{{ e.slug }}" style="font-weight:600">{{ e.title }}</a><p class="muted">{{ e.starts_at|event_date }}{% if e.city %} · {{ e.city }}{% endif %}</p></td>
+          <td class="small">{{ e.organizer_email or "—" }}</td>
+          <td><span class="pill pill-{{ e.status }}">{{ e.status }}</span></td>
+          <td class="num">{{ e.sold }} / {{ e.capacity }}</td>
+          <td class="num" style="font-weight:600">{{ e.revenue|money }}</td>
+          <td class="num">
+            {% if e.status != "cancelled" %}
+            <form method="post" action="/admin/events/{{ e.id }}/status"
+                  onsubmit="return confirm('{{ 'Hide this event from the public?' if e.status == 'published' else 'Put this event back on sale?' }}')">
+              {{ csrf_field() }}
+              <input type="hidden" name="status" value="{{ 'draft' if e.status == 'published' else 'published' }}">
+              <button class="btn btn-ghost btn-sm {{ 'btn-danger' if e.status == 'published' }}">{{ "Hide" if e.status == "published" else "Publish" }}</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="empty">No events{% if q %} match “{{ q }}”{% endif %}.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% elif tab == "organizers" %}
+    <table>
+      <thead><tr><th>Email</th><th>Joined</th><th>Last sign-in</th><th class="num">Events</th><th class="num">Sales</th></tr></thead>
+      <tbody>
+      {% for o in d.organizers %}
+        <tr>
+          <td><strong>{{ o.email }}</strong>
+            {% if o.is_admin %}<span class="pill pill-dark">admin</span>{% endif %}
+            {% if not o.confirmed %}<span class="pill pill-pending">email not confirmed</span>{% endif %}</td>
+          <td class="small">{{ o.created_at|event_date(False) }}</td>
+          <td class="small">{{ o.last_sign_in_at|event_date if o.last_sign_in_at else "Never" }}</td>
+          <td class="num">{{ o.events }}</td>
+          <td class="num" style="font-weight:600">{{ o.revenue|money }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="empty">No organizers{% if q %} match “{{ q }}”{% endif %}.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <table>
+      <thead><tr><th>Buyer</th><th>Event</th><th>Status</th><th class="num">Amount</th><th>M-Pesa receipt</th><th>When</th></tr></thead>
+      <tbody>
+      {% for o in d.orders %}
+        <tr>
+          <td><strong>{{ o.buyer_name }}</strong><p class="muted small">{{ o.buyer_phone }} · {{ o.buyer_email }}</p></td>
+          <td><a href="/e/{{ o.event_slug }}">{{ o.event_title }}</a></td>
+          <td><span class="pill pill-{{ o.status }}">{{ o.status|replace("_", " ") }}</span>
+            {% if o.failure_reason %}<p class="muted small">{{ o.failure_reason }}</p>{% endif %}</td>
+          <td class="num" style="font-weight:600">{{ o.total_kes|money }}</td>
+          <td class="mono small">{{ o.mpesa_receipt or "—" }}</td>
+          <td class="small">{{ o.created_at|event_date }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="empty">No orders{% if q %} match “{{ q }}”{% endif %}.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="small muted" style="padding:12px 16px">Showing the latest 100 orders.</p>
+  {% endif %}
+  </div>
+</div>
+{% endblock %}
