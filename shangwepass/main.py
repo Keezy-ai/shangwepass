@@ -19,8 +19,11 @@ app.add_middleware(SessionMiddleware)
 app.include_router(public.router)
 app.include_router(organizer.router)
 
+# Locally, serve /static from public/static. On Vercel that folder is served by the CDN
+# and isn't bundled with the function, so it may not exist here.
 static_dir = Path(__file__).parent.parent / "public" / "static"
-app.mount("/static", StaticFiles(directory=static_dir), name="static")
+if static_dir.is_dir():
+    app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
 
 @app.exception_handler(LoginRequired)
