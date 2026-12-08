@@ -39,11 +39,14 @@
     {% if status_error %}<p class="alert alert-error" style="width:100%">{{ status_error }}</p>{% endif %}
   </div>
 
+  <div>
   <div class="stats">
-    <div class="card stat"><p class="eyebrow" style="color:var(--ink-soft)">Revenue</p><p class="v">{{ stats.revenue|money }}</p></div>
-    <div class="card stat"><p class="eyebrow" style="color:var(--ink-soft)">Tickets issued</p><p class="v">{{ stats.issued }}</p></div>
-    <div class="card stat"><p class="eyebrow" style="color:var(--ink-soft)">Checked in</p><p class="v">{{ stats.checked_in }} / {{ stats.issued }}</p></div>
-    <div class="card stat"><p class="eyebrow" style="color:var(--ink-soft)">Awaiting payment</p><p class="v">{{ stats.pending }}</p></div>
+    <div class="card stat"><p class="label">Money made</p><p class="v">{{ stats.revenue|money }}</p><p class="small muted">from {{ stats.orders }} paid order{{ "s" if stats.orders != 1 }}</p></div>
+    <div class="card stat"><p class="label">Tickets sold</p><p class="v">{{ stats.tickets }}</p><p class="small muted">of {{ types|sum(attribute="quantity") }} available</p></div>
+    <div class="card stat"><p class="label">Today</p><p class="v">{{ stats.revenue_today|money }}</p><p class="small muted">{{ stats.tickets_today }} ticket{{ "s" if stats.tickets_today != 1 }} · {{ stats.revenue_7d|money }} this week</p></div>
+    <div class="card stat"><p class="label">Checked in</p><p class="v">{{ stats.checked_in }} / {{ stats.tickets }}</p><p class="small muted">{{ stats.pending }} order{{ "s" if stats.pending != 1 }} awaiting payment</p></div>
+  </div>
+  <p class="small muted" style="margin-top:10px">Only paid M-Pesa orders count as sold. Tickets someone is still paying for are held for 15 minutes.</p>
   </div>
 
   {% if refunds %}
@@ -64,8 +67,9 @@
         <summary class="tt-item">
           <div class="info">
             <p style="font-weight:600">{{ t.name }} <span style="color:var(--flame);margin-left:6px">{{ t.price_kes|kes }}</span></p>
-            <p class="muted small">{{ t.sold }} of {{ t.quantity }} taken · max {{ t.max_per_order }} per order{% if t.sales_end_at %} · sales end {{ t.sales_end_at|event_date }}{% endif %}</p>
-            <div class="bar"><span style="width:{{ [100, (t.sold * 100 / ([t.quantity, 1]|max))|round]|min }}%"></span></div>
+            <p class="small"><strong>{{ t.paid }} of {{ t.quantity }} sold</strong> · <strong>{{ t.earned|money }}</strong> made{% if t.held %} <span class="muted">· {{ t.held }} being paid for</span>{% endif %}</p>
+            <p class="muted small">Max {{ t.max_per_order }} per order{% if t.sales_end_at %} · sales end {{ t.sales_end_at|event_date }}{% endif %}</p>
+            <div class="bar"><span style="width:{{ [100, (t.paid * 100 / ([t.quantity, 1]|max))|round]|min }}%"></span></div>
           </div>
           <span class="btn btn-ghost btn-sm">Edit</span>
         </summary>

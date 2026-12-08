@@ -100,15 +100,16 @@ async def auth_session(request: Request):
 async def dashboard(request: Request):
     user, token = require_user(request)
     events, _ = await db.select("events", {
-        "select": "id,slug,title,starts_at,status,ticket_types(quantity,sold),orders(total_kes,status)",
+        "select": "id,slug,title,starts_at,status,ticket_types(quantity)",
         "organizer_id": f"eq.{user['id']}", "order": "starts_at.desc",
     }, token)
+    sales = await db.rpc("organizer_sales", {}, token)
     for e in events:
         e["capacity"] = sum(t["quantity"] for t in e["ticket_types"])
-        e["taken"] = sum(t["sold"] for t in e["ticket_types"])
-        e["revenue"] = sum(o["total_kes"] for o in e["orders"] if o["status"] == "paid")
+        s = sales["events"].get(e["id"], {})
+        e["sold"], e["revenue"], e["orders"] = s.get("tickets", 0), s.get("revenue", 0), s.get("orders", 0)
     is_admin = await db.rpc("is_platform_admin", {}, token)
-    return render(request, "dashboard/index.html", events=events, is_admin=is_admin)
+    return render(request, "dashboard/index.html", events=events, totals=sales["totals"], is_admin=is_admin)
 
 
 def event_fields(form) -> tuple[dict | None, str | None]:
@@ -196,13 +197,12 @@ async def manage_page(request: Request, event_id: str, status_code: int = 200, *
         "select": "id,buyer_name,buyer_email,buyer_phone,total_kes,status,mpesa_receipt,created_at,"
                   "failure_reason,order_items(quantity,ticket_types(name))",
     }, token)
-    issued = await db.count("tickets", {"event_id": f"eq.{event_id}"}, token)
-    checked_in = await db.count("tickets", {"event_id": f"eq.{event_id}", "checked_in_at": "not.is.null"}, token)
-    stats = {
-        "revenue": sum(o["total_kes"] for o in orders if o["status"] == "paid"),
-        "issued": issued, "checked_in": checked_in,
-        "pending": sum(1 for o in orders if o["status"] == "pending"),
-    }
+    sales = await db.rpc("organizer_sales", {"p_event_id": event_id}, token)
+    stats = dict(sales["totals"], pending=sum(1 for o in orders if o["status"] == "pending"))
+    for t in types:
+        s = sales["types"].get(t["id"], {})
+        t["paid"], t["earned"] = s.get("tickets", 0), s.get("revenue", 0)
+        t["held"] = max(0, t["sold"] - t["paid"])
     refunds = [o for o in orders if o["status"] == "needs_refund"]
     return render(request, "dashboard/event.html", status_code, ev=ev, types=types, orders=orders,
                   stats=stats, refunds=refunds, created=request.query_params.get("created"),

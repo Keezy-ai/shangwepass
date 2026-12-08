@@ -8,6 +8,14 @@
     <a href="/dashboard/events/new" class="btn btn-primary">+ New event</a>
   </div>
 </div>
+{% if events %}
+<div class="stats" style="margin-top:24px">
+  <div class="card stat"><p class="label">Money made</p><p class="v">{{ totals.revenue|money }}</p><p class="small muted">{{ totals.revenue_today|money }} today</p></div>
+  <div class="card stat"><p class="label">Tickets sold</p><p class="v">{{ totals.tickets }}</p><p class="small muted">{{ totals.tickets_today }} today · {{ totals.tickets_7d }} this week</p></div>
+  <div class="card stat"><p class="label">Paid orders</p><p class="v">{{ totals.orders }}</p><p class="small muted">{{ totals.revenue_7d|money }} this week</p></div>
+  <div class="card stat"><p class="label">Guests checked in</p><p class="v">{{ totals.checked_in }}</p><p class="small muted">across all events</p></div>
+</div>
+{% endif %}
 {% if not events %}
   <div class="card empty" style="margin-top:24px">
     <p style="font:700 20px var(--display);color:var(--ink)">No events yet</p>
@@ -17,13 +25,13 @@
 {% else %}
   <div class="card table-wrap" style="margin-top:24px">
     <table>
-      <thead><tr><th>Event</th><th>Status</th><th class="num">Taken</th><th class="num">Revenue</th></tr></thead>
+      <thead><tr><th>Event</th><th>Status</th><th class="num">Tickets sold</th><th class="num">Money made</th></tr></thead>
       <tbody>
         {% for e in events %}
         <tr>
           <td><a href="/dashboard/events/{{ e.id }}" style="font-weight:600">{{ e.title }}</a><p class="muted">{{ e.starts_at|event_date }}</p></td>
           <td><span class="pill pill-{{ e.status }}">{{ e.status }}</span></td>
-          <td class="num">{{ e.taken }} / {{ e.capacity }}</td>
+          <td class="num">{{ e.sold }} / {{ e.capacity }}<p class="muted small">{{ e.orders }} order{{ "s" if e.orders != 1 }}</p></td>
           <td class="num" style="font-weight:600">{{ e.revenue|money }}</td>
         </tr>
         {% endfor %}
