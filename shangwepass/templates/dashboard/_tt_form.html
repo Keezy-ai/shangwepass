@@ -1,4 +1,4 @@
-{% from "_macros.html" import csrf_field %}
+{% from "_macros.html" import csrf_field with context %}
 {% set k = tt.id if tt else "new" %}
 <form method="post" action="/dashboard/events/{{ ev.id }}/ticket-types" class="form-grid cols-3">
   {{ csrf_field() }}

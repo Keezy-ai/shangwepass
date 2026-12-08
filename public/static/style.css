@@ -20,7 +20,8 @@ img { max-width: 100%; display: block; }
 .muted { color: var(--ink-soft); }
 .small { font-size: 13px; }
 .eyebrow { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .14em; color: var(--flame); }
-.stack > * + * { margin-top: var(--gap, 16px); }
+.stack { --gap: 16px; }
+.stack > * + * { margin-top: var(--gap); }
 .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .between { justify-content: space-between; }
 .grid { display: grid; gap: 20px; }

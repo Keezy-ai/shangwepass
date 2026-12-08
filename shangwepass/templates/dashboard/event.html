@@ -1,5 +1,5 @@
 {% extends "dashboard/_layout.html" %}
-{% from "_macros.html" import csrf_field, errors %}
+{% from "_macros.html" import csrf_field, errors with context %}
 {% block title %}{{ ev.title }} · ShangwePass{% endblock %}
 {% block dash %}
 <div class="stack" style="--gap:40px">
