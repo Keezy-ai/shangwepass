@@ -310,7 +310,7 @@ async def manage_page(request: Request, event_id: str, status_code: int = 200, *
     except db.DBError:  # promo.sql not applied yet: the rest of the page still works
         promos = None
     return render(request, "dashboard/event.html", status_code, ev=ev, types=types, orders=orders, staff=staff,
-                  promos=promos,
+                  promos=promos, share_url=f"{settings.app_url}/e/{quote(ev['slug'])}",
                   stats=stats, refunds=refunds, created=request.query_params.get("created"),
                   saved=request.query_params.get("saved"), cover_failed=request.query_params.get("cover") == "failed",
                   **extra)

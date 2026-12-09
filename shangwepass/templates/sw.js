@@ -40,8 +40,10 @@ self.addEventListener("fetch", event => {
   if (req.method !== "GET" || url.origin !== location.origin) return;
 
   if (req.mode === "navigate") {
-    // Network first. Public pages are saved for offline reading; everything else is not.
-    const save = PUBLIC_PAGE.test(url.pathname) && !url.search;
+    // Only public pages (home, event pages, terms...) get offline help. Sign-in, dashboard, admin,
+    // tickets and payments are left entirely to the browser, so the helper never gets in their way.
+    if (!PUBLIC_PAGE.test(url.pathname)) return;
+    const save = !url.search;
     event.respondWith(fetchRetry(req).then(res => {
       if (save && cacheable(res)) {
         const copy = res.clone();

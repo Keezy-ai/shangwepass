@@ -18,6 +18,30 @@
     </div>
   </div>
 
+  {% if ev.status == "published" and ev.review_status == "approved" %}
+  <section class="card card-pad" aria-labelledby="share-h">
+    <h2 id="share-h" style="font-size:18px;font-family:var(--sans)">Share your ticket link</h2>
+    <p class="muted small" style="margin-top:4px">Send this link to buyers. It's unique to this event and opens straight to the tickets.</p>
+    <div class="row" style="margin-top:12px;flex-wrap:nowrap">
+      <label for="share-url" class="sr-only">Ticket link</label>
+      <input id="share-url" class="input mono" readonly value="{{ share_url }}" onfocus="this.select()">
+      <button type="button" class="btn btn-dark btn-nowrap" id="share-copy">Copy</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="https://wa.me/?text={{ ('Get your tickets for ' ~ ev.title ~ ' (' ~ (ev.starts_at|event_date) ~ '): ' ~ share_url)|urlencode }}">Share on WhatsApp</a>
+      <a class="btn btn-ghost btn-sm" href="{{ share_url }}" target="_blank" rel="noopener">Open the page ↗</a>
+    </div>
+  </section>
+  <script>
+  document.getElementById("share-copy").addEventListener("click", async e => {
+    const input = document.getElementById("share-url"), btn = e.currentTarget;
+    try { await navigator.clipboard.writeText(input.value); }
+    catch { input.select(); try { document.execCommand("copy"); } catch {} }
+    btn.textContent = "Copied"; setTimeout(() => btn.textContent = "Copy", 2000);
+  });
+  </script>
+  {% endif %}
+
   <div class="card card-pad row between">
     <p class="muted small" style="max-width:520px">
       {% if ev.review_status == "rejected" and ev.status == "draft" %}<strong style="color:var(--flame-dark)">Not approved.</strong>
