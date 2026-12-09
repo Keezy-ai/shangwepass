@@ -8,9 +8,10 @@ from fastapi.responses import RedirectResponse
 
 import logging
 
-from .. import db, fmt, mpesa
+from .. import db, fmt, mpesa, sms
 from ..config import settings
 from ..web import check_csrf, render, require_user
+from .public import UUID
 
 router = APIRouter()
 log = logging.getLogger("shangwepass.admin")
@@ -53,11 +54,16 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
         ] + ([("Till number (MPESA_PARTY_B)", bool(settings.mpesa_party_b))] if till else []),
         "shortcode": settings.mpesa_shortcode, "party_b": settings.mpesa_party_b,
         "callback": f"{settings.app_url}/api/mpesa/callback",
+        "sms": {"mode": settings.sms_mode, "api_key": bool(settings.at_api_key),
+                "username": bool(settings.at_username)},
     }
     messages = {"hidden": "Event hidden from the public.", "published": "Event is live again.",
                 "approved": "Event approved: it's now on sale.", "rejected": "Event rejected. The organizer can see your note.",
                 "paid": "Payout recorded. The organizer can see it on their Earnings page.",
-                "unpaid": "Payout removed."}
+                "unpaid": "Payout removed.", "sms_sent": "Ticket SMS sent to the buyer."}
+    errors = {"sms_off": "SMS isn't set up: add AT_API_KEY and AT_USERNAME in Vercel (and SMS_MODE=live), then redeploy.",
+              "sms_wait": "Not sent: this order got an SMS less than a minute ago, or isn't paid. Wait a minute and try again.",
+              "sms_failed": "The SMS couldn't be sent. The reason is shown on the order."}
     data["review"] = [e for e in data["events"] if e["status"] == "published" and e["review_status"] == "pending"]
     if tab not in ("approvals", "events", "organizers", "orders", "payouts"):
         tab = "approvals" if data["review"] else "events"
@@ -74,7 +80,7 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
         pay["payouts"] = [p for p in pay["payouts"] if q in str(p.get("email") or "").lower()
                           or q in str(p.get("reference") or "").lower()]
     return render(request, "admin.html", status_code, d=data, tab=tab, q=q, message=messages.get(msg),
-                  setup=setup, mcheck=checks.get(mcheck), pay=pay, pay_error=pay_error, pay_form=pay_form or {})
+                  error=errors.get(msg), setup=setup, mcheck=checks.get(mcheck), pay=pay, pay_error=pay_error, pay_form=pay_form or {})
 
 
 @router.post("/admin/payouts")
@@ -142,3 +148,18 @@ async def admin_review(request: Request, event_id: str):
     await db.rpc("admin_review_event", {"p_event_id": event_id, "p_decision": decision,
                                         "p_note": str(form.get("note", ""))[:500]}, token)
     return RedirectResponse(f"/admin?tab=approvals&msg={decision}", status_code=303)
+
+
+@router.post("/admin/orders/{order_id}/sms")
+async def admin_resend_sms(request: Request, order_id: str):
+    """Texts the buyer their ticket link again (paid orders, at most once a minute per order)."""
+    await require_admin(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    if not UUID.match(order_id):
+        raise HTTPException(404)
+    if settings.sms_mode == "off":
+        return RedirectResponse("/admin?tab=orders&msg=sms_off", status_code=303)
+    result = await sms.send_ticket_sms(order_id, resend=True)
+    msg = {"sent": "sms_sent", "rate_limited": "sms_wait"}.get(result, "sms_failed")
+    return RedirectResponse(f"/admin?tab=orders&msg={msg}", status_code=303)

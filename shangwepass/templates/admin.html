@@ -15,6 +15,7 @@
   </div>
 
   {% if message %}<p class="alert alert-ok" style="margin-bottom:16px">{{ message }}</p>{% endif %}
+  {% if error %}<p class="alert alert-error" style="margin-bottom:16px">{{ error }}</p>{% endif %}
   {% if t.awaiting_review %}
   <div class="alert alert-warn" style="margin-bottom:16px">
     <strong>{{ t.awaiting_review }} event{{ "s" if t.awaiting_review != 1 }} waiting for your approval.</strong>
@@ -47,6 +48,9 @@
       {% if setup.mode != "production" %}<p class="muted">Right now the site is in {{ "sandbox" if setup.mode == "sandbox" else "test" }} mode, so no real money moves{% if setup.mode == "sandbox" %} (payments go to Safaricom's test paybill 174379){% endif %}.</p>{% endif %}
       <ul class="checklist" style="margin-top:8px">
         {% for label, ok in setup.checks %}<li>{{ "✓" if ok else "✗" }} {{ label }}{% if not ok %} <strong style="color:var(--flame-dark)">missing</strong>{% endif %}</li>{% endfor %}
+        {% set sms = setup.sms %}<li>{{ "✓" if sms.mode in ("sandbox", "live") else "✗" }} SMS tickets (Africa's Talking):
+          AT_API_KEY {{ "set" if sms.api_key else "missing" }}, AT_USERNAME {{ "set" if sms.username else "missing" }},
+          mode <strong>{{ {"off": "off", "mock": "mock (not sent, only logged)", "sandbox": "sandbox (simulator only)", "live": "live"}[sms.mode] }}</strong></li>
       </ul>
       {% if mcheck %}<div class="alert {{ 'alert-ok' if mcheck[0] == 'ok' else 'alert-error' }}" style="margin-top:8px">{{ mcheck[1] }}</div>{% endif %}
       <form method="post" action="/admin/mpesa/check" style="margin-top:8px">{{ csrf_field() }}
@@ -229,8 +233,9 @@
       </tbody>
     </table>
   {% else %}
+    {% if setup.sms.mode == "off" %}<p class="alert alert-warn" style="margin:12px 16px">SMS tickets are off, so buyers only get their tickets on the order page. Add AT_API_KEY and AT_USERNAME in Vercel to text them.</p>{% endif %}
     <table>
-      <thead><tr><th>Buyer</th><th>Event</th><th>Status</th><th class="num">Amount</th><th>M-Pesa receipt</th><th>When</th></tr></thead>
+      <thead><tr><th>Buyer</th><th>Event</th><th>Status</th><th class="num">Amount</th><th>M-Pesa receipt</th><th>When</th><th></th></tr></thead>
       <tbody>
       {% for o in d.orders %}
         <tr>
@@ -241,9 +246,17 @@
           <td class="num" style="font-weight:600">{{ o.total_kes|money }}</td>
           <td class="mono small">{{ o.mpesa_receipt or "—" }}</td>
           <td class="small">{{ o.created_at|event_date }}</td>
+          <td class="num">
+            {% if o.status == "paid" %}
+            <form method="post" action="/admin/orders/{{ o.id }}/sms" onsubmit="return confirm('Text the ticket link to {{ o.buyer_phone }} again?')">{{ csrf_field() }}
+              <button class="btn btn-ghost btn-sm">Resend SMS</button></form>
+            {% if o.sms_error %}<p class="small" style="color:var(--flame-dark)">SMS failed: {{ o.sms_error }}</p>
+            {% elif o.sms_sent_at %}<p class="muted small">SMS sent {{ o.sms_sent_at|time_only }}</p>{% endif %}
+            {% endif %}
+          </td>
         </tr>
       {% else %}
-        <tr><td colspan="6" class="empty">No orders{% if q %} match “{{ q }}”{% endif %}.</td></tr>
+        <tr><td colspan="7" class="empty">No orders{% if q %} match “{{ q }}”{% endif %}.</td></tr>
       {% endfor %}
       </tbody>
     </table>

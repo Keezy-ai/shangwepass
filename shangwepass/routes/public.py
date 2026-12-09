@@ -13,10 +13,10 @@ import qrcode.image.svg
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 
-from .. import db, fmt
+from .. import db, fmt, sms
 from ..config import settings
 from ..mpesa import MpesaError
-from ..payments import reconcile, request_payment
+from ..payments import mark_paid, reconcile, request_payment
 from ..web import check_csrf, render, templates
 
 router = APIRouter()
@@ -161,7 +161,9 @@ async def checkout(request: Request, slug: str):
             return fail("Ticket sales are temporarily unavailable. Please try again shortly.")
         return fail(fmt.friendly_error(e.message))
 
-    if order["status"] == "pending":
+    if order["status"] == "paid":  # free tickets: paid straight away
+        await sms.send_ticket_sms(order["order_id"])
+    elif order["status"] == "pending":
         try:
             await request_payment(order["order_id"])
         except (MpesaError, db.DBError) as e:
@@ -348,9 +350,7 @@ async def simulate_payment(order_id: str, t: str = Form(""), outcome: str = Form
             await db.rpc("mark_order_failed", {"p_checkout_request_id": o["mpesa_checkout_request_id"],
                                                "p_reason": "Request cancelled by user"}, admin=True)
         else:
-            await db.rpc("mark_order_paid", {"p_checkout_request_id": o["mpesa_checkout_request_id"],
-                                             "p_receipt": "TEST" + secrets.token_hex(3).upper(),
-                                             "p_amount": o["total_kes"]}, admin=True)
+            await mark_paid(o["mpesa_checkout_request_id"], "TEST" + secrets.token_hex(3).upper(), o["total_kes"])
     return RedirectResponse(f"/orders/{order_id}?t={t}", status_code=303)
 
 
@@ -369,11 +369,11 @@ async def mpesa_callback(request: Request, secret: str = ""):
     if cb.get("ResultCode") == 0:
         meta = {i["Name"]: i.get("Value") for i in cb.get("CallbackMetadata", {}).get("Item", [])}
         try:
-            result = await db.rpc("mark_order_paid", {
-                "p_checkout_request_id": checkout_id,
-                "p_receipt": str(meta["MpesaReceiptNumber"]) if meta.get("MpesaReceiptNumber") else None,
-                "p_amount": int(float(meta.get("Amount") or 0)),
-            }, admin=True)
+            result = await mark_paid(
+                checkout_id,
+                str(meta["MpesaReceiptNumber"]) if meta.get("MpesaReceiptNumber") else None,
+                int(float(meta.get("Amount") or 0)),
+            )
         except db.DBError as e:
             log.error("mark_order_paid failed for %s: %s", checkout_id, e.message)
             return JSONResponse({"ResultCode": 1, "ResultDesc": "Retry"}, status_code=500)

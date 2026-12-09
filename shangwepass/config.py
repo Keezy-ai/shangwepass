@@ -33,6 +33,12 @@ class Settings:
     support_phone: str = env("SUPPORT_PHONE", "")
     support_whatsapp: str = env("SUPPORT_WHATSAPP", "")
     commission_percent: str = env("COMMISSION_PERCENT", "5")
+    # Ticket SMS through Africa's Talking. SMS_MODE: off | mock | sandbox | live
+    at_username: str = env("AT_USERNAME", "")
+    at_api_key: str = env("AT_API_KEY", "")
+    at_sender_id: str = env("AT_SENDER_ID", "")
+    sms_mode_setting: str = env("SMS_MODE", "").lower()
+    local_dev: bool = not os.getenv("VERCEL")
     # The "Simulate payment" button hands out real tickets without payment, so it is off on the
     # live site unless ALLOW_TEST_PAYMENTS=yes is set on purpose (e.g. for a demo).
     allow_test_payments: bool = (os.getenv("VERCEL_ENV") != "production"
@@ -57,6 +63,17 @@ class Settings:
     @property
     def stk_transaction_type(self) -> str:
         return self.mpesa_transaction_type if self.mode == "production" else "CustomerPayBillOnline"
+
+    @property
+    def sms_mode(self) -> str:
+        """off | mock | sandbox | live. Without an API key: mock locally, off on Vercel.
+        If SMS_MODE isn't set, a key means sandbox (username "sandbox" or empty) or live."""
+        mode = self.sms_mode_setting if self.sms_mode_setting in ("off", "mock", "sandbox", "live") else ""
+        if mode in ("off", "mock"):
+            return mode
+        if not self.at_api_key:
+            return "mock" if self.local_dev else "off"
+        return mode or ("sandbox" if self.at_username in ("", "sandbox") else "live")
 
     @property
     def secure_cookies(self) -> bool:
