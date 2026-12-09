@@ -5,9 +5,10 @@
   <h1>Contact us</h1>
   <p class="lead-muted">We're here to help with tickets, payments and events.</p>
   <div class="card card-pad stack" style="margin-top:24px">
-    {% if support.email or support.phone %}
+    {% if support.email or support.phone or support.whatsapp %}
       {% if support.email %}<p><strong>Email:</strong> <a href="mailto:{{ support.email }}">{{ support.email }}</a></p>{% endif %}
-      {% if support.phone %}<p><strong>Phone / WhatsApp:</strong> <a href="tel:{{ support.phone|replace(' ', '') }}">{{ support.phone }}</a>{% if support.whatsapp %} · <a href="https://wa.me/{{ support.whatsapp }}" target="_blank" rel="noopener">Chat on WhatsApp</a>{% endif %}</p>{% endif %}
+      {% if support.phone %}<p><strong>Phone:</strong> <a href="tel:{{ support.phone|replace(' ', '') }}">{{ support.phone }}</a></p>{% endif %}
+      {% if support.whatsapp %}<p><strong>WhatsApp:</strong> <a href="https://wa.me/{{ support.whatsapp }}" target="_blank" rel="noopener">{{ support.whatsapp_display }}</a> · <a href="https://wa.me/{{ support.whatsapp }}" target="_blank" rel="noopener">Chat on WhatsApp</a></p>{% endif %}
     {% else %}
       <p class="muted">Our support contacts will be listed here shortly.</p>
     {% endif %}

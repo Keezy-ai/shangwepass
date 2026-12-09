@@ -31,6 +31,7 @@ class Settings:
     # Shown on the Contact, Terms and Privacy pages
     support_email: str = env("SUPPORT_EMAIL", "")
     support_phone: str = env("SUPPORT_PHONE", "")
+    support_whatsapp: str = env("SUPPORT_WHATSAPP", "")
     commission_percent: str = env("COMMISSION_PERCENT", "5")
     # The "Simulate payment" button hands out real tickets without payment, so it is off on the
     # live site unless ALLOW_TEST_PAYMENTS=yes is set on purpose (e.g. for a demo).

@@ -33,7 +33,8 @@ def _asset_version() -> str:
 
 templates.env.globals["asset_v"] = _asset_version()
 templates.env.globals["support"] = {"email": settings.support_email, "phone": settings.support_phone,
-                                    "whatsapp": fmt.normalize_phone(settings.support_phone),
+                                    "whatsapp": fmt.normalize_phone(settings.support_whatsapp or settings.support_phone),
+                                    "whatsapp_display": settings.support_whatsapp or settings.support_phone,
                                     "commission": settings.commission_percent}
 
 
