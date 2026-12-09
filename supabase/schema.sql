@@ -140,7 +140,8 @@ grant update (name, description, price_kes, quantity, max_per_order, sales_end_a
   on public.ticket_types to authenticated;
 revoke insert, update on public.events from anon;
 revoke update on public.events from authenticated;
-grant update (slug, title, description, venue, city, starts_at, ends_at, cover_url, status)
+-- slug is set once when the event is created and never changes, so shared links keep working.
+grant update (title, description, venue, city, starts_at, ends_at, cover_url, status)
   on public.events to authenticated;
 -- Orders, items and tickets are only written through the functions below.
 revoke insert, update, delete on public.orders, public.order_items, public.tickets from anon, authenticated;

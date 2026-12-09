@@ -125,6 +125,8 @@ async def load_event(slug: str, token: str | None = None) -> dict | None:
 
 @router.get("/e/{slug}")
 async def event_page(request: Request, slug: str):
+    if slug != slug.lower():  # links typed or auto-capitalised on a phone still open
+        return RedirectResponse(f"/e/{quote(slug.lower())}", status_code=301)
     ev = await load_event(slug, request.cookies.get("sp_access"))
     if not ev:
         raise HTTPException(404)
@@ -261,6 +263,7 @@ def short_link_missing(request: Request, status_code: int = 404, detail: str | N
 @router.get("/t/{code}")
 async def short_link(request: Request, code: str):
     """The short link from the ticket SMS: a secret code that opens the order page."""
+    code = code.strip().lower()  # some phones capitalise links typed by hand
     if not SHORT_CODE.match(code):
         return short_link_missing(request)
     try:
@@ -343,6 +346,14 @@ async def service_worker():
     # no-cache: browsers check for a new worker on every visit, so updates reach phones quickly.
     return Response(js, media_type="application/javascript",
                     headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
+
+
+@router.get("/api/keepalive")
+async def keepalive():
+    """Hit once a day by the Vercel cron in vercel.json. A real database read keeps the free
+    Supabase project from pausing after a quiet week, which would break every shared link."""
+    await db.select("events", {"select": "id", "limit": "1"})
+    return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/offline")
