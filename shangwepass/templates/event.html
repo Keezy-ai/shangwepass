@@ -29,6 +29,7 @@
   <div class="event-layout">
     <div>
       <p class="eyebrow" style="letter-spacing:.04em">{{ ev.starts_at|event_date }}</p>
+      {% if ev.category %}<a class="cat-tag" href="/?cat={{ ev.category }}#events">{{ ev.category|category }}</a>{% endif %}
       <h1 class="event-title">{{ ev.title }}</h1>
       {% if place %}<p class="muted" style="margin-top:8px;font-size:18px">{{ place }}</p>{% endif %}
       <div class="facts">

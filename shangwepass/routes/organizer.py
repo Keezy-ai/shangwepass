@@ -3,17 +3,19 @@ import csv
 import io
 import random
 import re
+import logging
 import string
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
-from .. import db, fmt
+from .. import covers, db, fmt
 from ..config import settings
 from ..web import check_csrf, clear_session, render, require_user, set_session
 
 router = APIRouter()
+log = logging.getLogger("shangwepass")
 
 
 def safe_next(value: str | None) -> str:
@@ -175,12 +177,15 @@ def event_fields(form) -> tuple[dict | None, str | None]:
     starts = fmt.from_local_input(form.get("starts_at"))
     ends = fmt.from_local_input(form.get("ends_at"))
     cover = str(form.get("cover_url", "")).strip()
+    category = str(form.get("category", "")).strip()
     if len(title) < 2:
         return None, "Give the event a title."
     if not starts:
         return None, "Choose when the event starts."
     if ends and ends < starts:
         return None, "The end time must be after the start."
+    if category not in fmt.CATEGORIES:
+        return None, "Choose a category."
     if cover and not cover.startswith("https://"):
         return None, "The cover image link must start with https://"
     return {
@@ -188,13 +193,40 @@ def event_fields(form) -> tuple[dict | None, str | None]:
         "description": str(form.get("description", "")).strip()[:5000],
         "venue": str(form.get("venue", "")).strip()[:200],
         "city": str(form.get("city", "")).strip()[:100],
-        "starts_at": starts, "ends_at": ends, "cover_url": cover or None,
+        "starts_at": starts, "ends_at": ends, "cover_url": cover or None, "category": category,
     }, None
+
+
+async def read_cover(form) -> bytes | None:
+    """Bytes of the uploaded cover file, or None if no file was chosen."""
+    file = form.get("cover_file")
+    if file is None or isinstance(file, str) or not file.filename:
+        return None
+    data = await file.read(covers.MAX_BYTES + 1)
+    return data
+
+
+def prepare_cover(data: bytes | None) -> tuple[bytes | None, str | None]:
+    """(re-encoded JPEG, None) or (None, error message)."""
+    if data is None:
+        return None, None
+    try:
+        return covers.process(data), None
+    except covers.CoverError as e:
+        return None, str(e)
+
+
+async def store_cover(event_id: str, jpeg: bytes) -> str | None:
+    try:
+        return await covers.upload(event_id, jpeg)
+    except db.DBError as e:
+        log.error("Cover upload failed for %s: %s", event_id, e.message)
+        return None
 
 
 def form_as_event(form) -> dict:
     """Keeps what the organizer typed when a form has to be shown again with an error."""
-    ev = {k: str(form.get(k, "")) for k in ("title", "description", "venue", "city", "cover_url")}
+    ev = {k: str(form.get(k, "")) for k in ("title", "description", "venue", "city", "cover_url", "category")}
     ev["starts_at"] = fmt.from_local_input(form.get("starts_at"))
     ev["ends_at"] = fmt.from_local_input(form.get("ends_at"))
     return ev
@@ -212,8 +244,9 @@ async def create_event(request: Request):
     form = await request.form()
     check_csrf(request, form.get("csrf"))
     fields, error = event_fields(form)
-    if error:
-        return render(request, "dashboard/new_event.html", 400, ev=form_as_event(form), error=error)
+    jpeg, cover_error = prepare_cover(await read_cover(form))
+    if error or cover_error:
+        return render(request, "dashboard/new_event.html", 400, ev=form_as_event(form), error=error or cover_error)
     base = fmt.slugify(fields["title"]) or "event"
     if len(base) < 3:
         base = f"{base}-event"
@@ -221,11 +254,19 @@ async def create_event(request: Request):
         slug = base if attempt == 0 else f"{base}-{''.join(random.choices(string.ascii_lowercase + string.digits, k=4))}"
         try:
             ev = await db.insert("events", {**fields, "slug": slug}, token)
-            return RedirectResponse(f"/dashboard/events/{ev['id']}?created=1", status_code=303)
         except db.DBError as e:
             if e.code != "23505":  # anything but "link already taken"
                 return render(request, "dashboard/new_event.html", 400, ev=form_as_event(form),
                               error=f"Could not create the event: {e.message}")
+            continue
+        extra = ""
+        if jpeg:  # the event needs an id before its cover can be stored
+            url = await store_cover(ev["id"], jpeg)
+            if url:
+                await db.update("events", {"id": f"eq.{ev['id']}"}, {"cover_url": url}, token)
+            else:
+                extra = "&cover=failed"
+        return RedirectResponse(f"/dashboard/events/{ev['id']}?created=1{extra}", status_code=303)
     return render(request, "dashboard/new_event.html", 400, ev=form_as_event(form),
                   error="Could not find a free link for this event. Try another title.")
 
@@ -235,7 +276,8 @@ async def own_event(request: Request, event_id: str) -> tuple[dict, str]:
     try:
         ev = await db.select_one("events", {
             "id": f"eq.{event_id}",
-            "select": "id,slug,title,description,venue,city,starts_at,ends_at,cover_url,status,organizer_id,review_status,review_note",
+            "select": "id,slug,title,description,venue,city,starts_at,ends_at,cover_url,category,status,organizer_id,"
+                      "review_status,review_note",
         }, token)
     except db.DBError:
         ev = None
@@ -270,7 +312,8 @@ async def manage_page(request: Request, event_id: str, status_code: int = 200, *
     return render(request, "dashboard/event.html", status_code, ev=ev, types=types, orders=orders, staff=staff,
                   promos=promos,
                   stats=stats, refunds=refunds, created=request.query_params.get("created"),
-                  saved=request.query_params.get("saved"), **extra)
+                  saved=request.query_params.get("saved"), cover_failed=request.query_params.get("cover") == "failed",
+                  **extra)
 
 
 @router.get("/dashboard/events/{event_id}")
@@ -280,14 +323,33 @@ async def manage_event(request: Request, event_id: str):
 
 @router.post("/dashboard/events/{event_id}")
 async def save_event(request: Request, event_id: str):
-    _, token = await own_event(request, event_id)
+    ev, token = await own_event(request, event_id)
     form = await request.form()
     check_csrf(request, form.get("csrf"))
     fields, error = event_fields(form)
-    if error:
-        return await manage_page(request, event_id, 400, details_error=error)
+    jpeg, cover_error = prepare_cover(await read_cover(form))
+    if error or cover_error:
+        return await manage_page(request, event_id, 400, details_error=error or cover_error)
+    if jpeg:
+        url = await store_cover(event_id, jpeg)
+        if not url:
+            return await manage_page(request, event_id, 400,
+                                     details_error="The cover image couldn't be saved. Try again in a moment.")
+        fields["cover_url"] = url
     await db.update("events", {"id": f"eq.{event_id}"}, fields, token)
+    if ev["cover_url"] and ev["cover_url"] != fields["cover_url"]:
+        await covers.delete(event_id, ev["cover_url"])
     return RedirectResponse(f"/dashboard/events/{event_id}?saved=details#details", status_code=303)
+
+
+@router.post("/dashboard/events/{event_id}/cover/remove")
+async def remove_cover(request: Request, event_id: str):
+    ev, token = await own_event(request, event_id)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    await db.update("events", {"id": f"eq.{event_id}"}, {"cover_url": None}, token)
+    await covers.delete(event_id, ev["cover_url"])
+    return RedirectResponse(f"/dashboard/events/{event_id}?saved=cover_removed#details", status_code=303)
 
 
 @router.post("/dashboard/events/{event_id}/status")

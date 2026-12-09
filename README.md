@@ -35,6 +35,8 @@ button, so you can test everything before you have M-Pesa keys.
 | `supabase/admin.sql` | Platform admin page (`/admin`): who is an admin, and the admin-only functions |
 | `shangwepass/sms.py`, `supabase/sms.sql` | Ticket SMS (Africa's Talking): the ticket link, at most once per paid order |
 | `supabase/shortlinks.sql` | Short ticket links (`/t/<code>`) so the ticket SMS fits in one 160-character message. Run after `sms.sql` |
+| `supabase/categories.sql` | Event categories (music, comedy, sports…): the list lives in `shangwepass/fmt.py` (`CATEGORIES`) |
+| `shangwepass/covers.py`, `supabase/covers.sql` | Cover image uploads: checked, stripped of photo metadata, resized and stored in the public `covers` Storage bucket |
 | `supabase/verification.sql` | Organizer identity check (name, ID/passport, phone): payouts only go to verified organizers. Run after `payouts.sql` |
 
 The money logic lives in the database (`supabase/schema.sql`). Ticket prices are always read from the
@@ -70,7 +72,7 @@ admins can resend from the Orders tab (at most once a minute per order).
 
 ## Setting up a new Supabase project
 
-1. SQL Editor: paste and run `supabase/schema.sql`, then `supabase/admin.sql`, `supabase/sales.sql`, `supabase/security.sql`, `supabase/approval.sql`, `supabase/sms.sql`, `supabase/lookup.sql` and `supabase/shortlinks.sql`.
+1. SQL Editor: paste and run `supabase/schema.sql`, then `supabase/admin.sql`, `supabase/sales.sql`, `supabase/security.sql`, `supabase/approval.sql`, `supabase/sms.sql`, `supabase/lookup.sql`, `supabase/shortlinks.sql`, `supabase/promo.sql`, `supabase/categories.sql` and `supabase/covers.sql`.
    To make an account an admin, run the `insert into public.platform_admins` line at the top of `admin.sql`.
 2. Project Settings → Data API: expose the `public` schema.
 3. Authentication → URL Configuration: set Site URL to your `APP_URL`.

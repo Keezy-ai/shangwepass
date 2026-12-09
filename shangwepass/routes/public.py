@@ -5,7 +5,7 @@ import logging
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from xml.sax.saxutils import escape as xml_escape
 
 import qrcode
@@ -24,7 +24,7 @@ log = logging.getLogger("shangwepass")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 PROMO_CODE = re.compile(r"[A-Z0-9]{2,20}")
 
-EVENT_FIELDS = ("id,slug,title,description,venue,city,starts_at,ends_at,cover_url,status,review_status,"
+EVENT_FIELDS = ("id,slug,title,description,venue,city,starts_at,ends_at,cover_url,category,status,review_status,"
                 "ticket_types(id,name,description,price_kes,quantity,sold,max_per_order,sales_end_at,sort_order)")
 
 
@@ -67,12 +67,13 @@ def clean_query(q: str) -> str:
 
 
 @router.get("/")
-async def home(request: Request, q: str = "", city: str = "", when: str = ""):
+async def home(request: Request, q: str = "", city: str = "", when: str = "", cat: str = ""):
     q, city = clean_query(q), clean_query(city)
     when = when if when in WHEN_OPTIONS else ""
+    cat = cat if cat in fmt.CATEGORIES else ""
     start, end = date_window(when)
     params = {
-        "select": "slug,title,venue,city,starts_at,cover_url,status,ticket_types(price_kes,quantity,sold)",
+        "select": "slug,title,venue,city,starts_at,cover_url,category,status,ticket_types(price_kes,quantity,sold)",
         "status": "eq.published", "order": "starts_at", "limit": "60",
         "and": f"(starts_at.gte.{start.isoformat()}" + (f",starts_at.lt.{end.isoformat()}" if end else "") + ")",
     }
@@ -81,14 +82,24 @@ async def home(request: Request, q: str = "", city: str = "", when: str = ""):
         params["or"] = f"(title.ilike.{like},venue.ilike.{like},city.ilike.{like},description.ilike.{like})"
     if city:
         params["city"] = f"ilike.{city}"
+    if cat:
+        params["category"] = f"eq.{cat}"
     events, _ = await db.select("events", params)
-    # Cities with upcoming events, for the filter menu
+    # Cities and categories with upcoming events, for the filters
     all_upcoming, _ = await db.select("events", {
-        "select": "city", "status": "eq.published", "starts_at": f"gte.{date_window('')[0].isoformat()}", "limit": "500"})
+        "select": "city,category", "status": "eq.published", "starts_at": f"gte.{date_window('')[0].isoformat()}", "limit": "500"})
     cities = sorted({(e["city"] or "").strip().title() for e in all_upcoming if (e["city"] or "").strip()})
-    searching = bool(q or city or when)
+    present = {e.get("category") for e in all_upcoming} | {cat}
+
+    def chip_url(slug: str) -> str:
+        keep = {k: v for k, v in (("q", q), ("city", city), ("when", when), ("cat", slug)) if v}
+        return "/?" + urlencode(keep) + "#events" if keep else "/#events"
+
+    chips = [("", "All", chip_url(""))] + [(slug, label, chip_url(slug))
+                                           for slug, label in fmt.CATEGORIES.items() if slug in present]
+    searching = bool(q or city or when or cat)
     return render(request, "home.html", events=[summarize(e) for e in events], q=q, city=city, when=when,
-                  cities=cities, when_options=WHEN_OPTIONS, searching=searching)
+                  cat=cat, cities=cities, chips=chips, when_options=WHEN_OPTIONS, searching=searching)
 
 
 async def load_event(slug: str, token: str | None = None) -> dict | None:
