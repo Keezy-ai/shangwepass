@@ -199,7 +199,7 @@ def client_ip(request: Request) -> str:
 
 
 def qr_svg(text: str) -> str:
-    img = qrcode.make(text, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=1,
+    img = qrcode.make(text, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=4,
                       error_correction=qrcode.constants.ERROR_CORRECT_M)
     return "data:image/svg+xml;base64," + base64.b64encode(img.to_string()).decode()
 
