@@ -7,7 +7,7 @@
   <div class="card card-pad stack" style="margin-top:24px">
     {% if support.email or support.phone %}
       {% if support.email %}<p><strong>Email:</strong> <a href="mailto:{{ support.email }}">{{ support.email }}</a></p>{% endif %}
-      {% if support.phone %}<p><strong>Phone / WhatsApp:</strong> <a href="tel:{{ support.phone|replace(' ', '') }}">{{ support.phone }}</a></p>{% endif %}
+      {% if support.phone %}<p><strong>Phone / WhatsApp:</strong> <a href="tel:{{ support.phone|replace(' ', '') }}">{{ support.phone }}</a>{% if support.whatsapp %} · <a href="https://wa.me/{{ support.whatsapp }}" target="_blank" rel="noopener">Chat on WhatsApp</a>{% endif %}</p>{% endif %}
     {% else %}
       <p class="muted">Our support contacts will be listed here shortly.</p>
     {% endif %}
