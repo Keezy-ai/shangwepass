@@ -60,6 +60,26 @@ async def _access_token(client: httpx.AsyncClient) -> str:
     return _token[0]
 
 
+async def which_environment() -> str:
+    """Tries the saved consumer key/secret on Safaricom's test and live systems.
+    Returns "missing", "sandbox", "live", "both" or "none". Never exposes the keys."""
+    key, secret = settings.mpesa_consumer_key, settings.mpesa_consumer_secret
+    if not key or not secret:
+        return "missing"
+    ok = {}
+    async with httpx.AsyncClient(timeout=20) as client:
+        for name, base in (("sandbox", "https://sandbox.safaricom.co.ke"), ("live", "https://api.safaricom.co.ke")):
+            try:
+                res = await client.get(f"{base}/oauth/v1/generate", params={"grant_type": "client_credentials"},
+                                       auth=(key, secret))
+                ok[name] = res.is_success and "access_token" in res.text
+            except httpx.HTTPError:
+                ok[name] = False
+    if ok["sandbox"] and ok["live"]:
+        return "both"
+    return "sandbox" if ok["sandbox"] else "live" if ok["live"] else "none"
+
+
 def callback_url() -> str:
     secret = _require("MPESA_CALLBACK_SECRET", settings.mpesa_callback_secret)
     return f"{settings.app_url}/api/mpesa/callback?secret={quote(secret)}"

@@ -35,7 +35,7 @@
     <div class="card stat"><p class="label">Organizers</p><p class="v">{{ t.organizers }}</p><p class="small muted">{{ t.checked_in }} guests checked in</p></div>
   </div>
 
-  <details class="card card-pad" style="margin-top:16px" {% if setup.mode == "mock" or not setup.checks|map(attribute=1)|min %}open{% endif %}>
+  <details class="card card-pad" style="margin-top:16px" {% if mcheck or setup.mode == "mock" or not setup.checks|map(attribute=1)|min %}open{% endif %}>
     <summary class="row between" style="cursor:pointer;list-style:none">
       <strong>M-Pesa setup</strong>
       <span class="pill {{ 'pill-published' if setup.mode == 'production' else 'pill-pending' }}">
@@ -47,6 +47,11 @@
       <ul class="checklist" style="margin-top:8px">
         {% for label, ok in setup.checks %}<li>{{ "✓" if ok else "✗" }} {{ label }}{% if not ok %} <strong style="color:var(--flame-dark)">missing</strong>{% endif %}</li>{% endfor %}
       </ul>
+      {% if mcheck %}<div class="alert {{ 'alert-ok' if mcheck[0] == 'ok' else 'alert-error' }}" style="margin-top:8px">{{ mcheck[1] }}</div>{% endif %}
+      <form method="post" action="/admin/mpesa/check" style="margin-top:8px">{{ csrf_field() }}
+        <button class="btn btn-light btn-sm">Check my Daraja keys</button>
+        <span class="muted">Asks Safaricom whether your saved keys work, and on which system. No payment is made.</span>
+      </form>
       <p class="muted" style="margin-top:8px">Settings live in Vercel → shangwepass-test → Settings → Environment Variables. After changing them, the site has to be redeployed.</p>
     </div>
   </details>

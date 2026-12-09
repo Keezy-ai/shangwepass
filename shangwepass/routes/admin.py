@@ -6,11 +6,14 @@ here refuse anyone who isn't listed there.
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .. import db
+import logging
+
+from .. import db, mpesa
 from ..config import settings
 from ..web import check_csrf, render, require_user
 
 router = APIRouter()
+log = logging.getLogger("shangwepass.admin")
 
 
 async def require_admin(request: Request) -> tuple[dict, str]:
@@ -21,7 +24,7 @@ async def require_admin(request: Request) -> tuple[dict, str]:
 
 
 @router.get("/admin")
-async def admin_home(request: Request, tab: str = "", q: str = "", msg: str = ""):
+async def admin_home(request: Request, tab: str = "", q: str = "", msg: str = "", mcheck: str = ""):
     _, token = await require_admin(request)
     data = await db.rpc("admin_overview", {}, token)
     q = q.strip().lower()
@@ -50,8 +53,26 @@ async def admin_home(request: Request, tab: str = "", q: str = "", msg: str = ""
     data["review"] = [e for e in data["events"] if e["status"] == "published" and e["review_status"] == "pending"]
     if tab not in ("approvals", "events", "organizers", "orders"):
         tab = "approvals" if data["review"] else "events"
-    return render(request, "admin.html", d=data, tab=tab,
-                  q=q, message=messages.get(msg), setup=setup)
+    checks = {
+        "missing": ("bad", "The Daraja Consumer Key or Secret isn't saved in Vercel."),
+        "sandbox": ("ok", "Your keys are SANDBOX (test) keys. Safaricom's test system accepts them."),
+        "live": ("ok", "Your keys are LIVE keys. Safaricom's live system accepts them; the test system won't."),
+        "both": ("ok", "Safaricom accepts your keys on both the test and live systems."),
+        "none": ("bad", "Safaricom rejected your keys on both the test and live systems. "
+                        "Re-copy the Consumer Key and Secret from the same app on Daraja."),
+    }
+    return render(request, "admin.html", d=data, tab=tab, q=q, message=messages.get(msg), setup=setup,
+                  mcheck=checks.get(mcheck))
+
+
+@router.post("/admin/mpesa/check")
+async def admin_mpesa_check(request: Request):
+    await require_admin(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    result = await mpesa.which_environment()
+    log.warning("Daraja key check: %s (site mode: %s)", result, settings.mode)
+    return RedirectResponse(f"/admin?mcheck={result}", status_code=303)
 
 
 @router.post("/admin/events/{event_id}/status")
