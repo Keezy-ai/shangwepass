@@ -47,7 +47,11 @@ async def _access_token(client: httpx.AsyncClient) -> str:
               _require("MPESA_CONSUMER_SECRET", settings.mpesa_consumer_secret)),
     )
     if not res.is_success:
-        raise MpesaError(f"M-Pesa sign-in failed ({res.status_code})")
+        try:
+            detail = res.json().get("errorMessage") or res.text[:200]
+        except ValueError:
+            detail = res.text[:200]
+        raise MpesaError(f"M-Pesa sign-in failed ({res.status_code}): {detail or 'no details'}")
     body = res.json()
     _token = (body["access_token"], time.time() + int(body.get("expires_in", 3599)) - 60)
     return _token[0]

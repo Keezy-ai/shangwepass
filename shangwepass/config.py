@@ -7,22 +7,27 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def env(name: str, default: str = "") -> str:
+    """Env var with stray spaces/newlines from copy-paste removed."""
+    return os.getenv(name, default).strip()
+
+
 @dataclass(frozen=True)
 class Settings:
-    supabase_url: str = os.getenv("SUPABASE_URL", "").rstrip("/")
-    supabase_publishable_key: str = os.getenv("SUPABASE_PUBLISHABLE_KEY", "")
+    supabase_url: str = env("SUPABASE_URL", "").rstrip("/")
+    supabase_publishable_key: str = env("SUPABASE_PUBLISHABLE_KEY", "")
     # sb_secret_... or legacy service_role key. Only needed to confirm payments.
-    supabase_secret_key: str = os.getenv("SUPABASE_SECRET_KEY", "")
-    app_url: str = os.getenv("APP_URL", "http://localhost:8000").rstrip("/")
+    supabase_secret_key: str = env("SUPABASE_SECRET_KEY", "")
+    app_url: str = env("APP_URL", "http://localhost:8000").rstrip("/")
     # mock | sandbox | production
-    payments_mode: str = os.getenv("PAYMENTS_MODE", "mock")
-    mpesa_consumer_key: str = os.getenv("MPESA_CONSUMER_KEY", "")
-    mpesa_consumer_secret: str = os.getenv("MPESA_CONSUMER_SECRET", "")
-    mpesa_shortcode: str = os.getenv("MPESA_SHORTCODE", "174379")
-    mpesa_passkey: str = os.getenv("MPESA_PASSKEY", "")
-    mpesa_transaction_type: str = os.getenv("MPESA_TRANSACTION_TYPE", "CustomerPayBillOnline")
-    mpesa_party_b: str = os.getenv("MPESA_PARTY_B", "")
-    mpesa_callback_secret: str = os.getenv("MPESA_CALLBACK_SECRET", "")
+    payments_mode: str = env("PAYMENTS_MODE", "mock")
+    mpesa_consumer_key: str = env("MPESA_CONSUMER_KEY", "")
+    mpesa_consumer_secret: str = env("MPESA_CONSUMER_SECRET", "")
+    mpesa_shortcode: str = env("MPESA_SHORTCODE", "174379")
+    mpesa_passkey: str = env("MPESA_PASSKEY", "")
+    mpesa_transaction_type: str = env("MPESA_TRANSACTION_TYPE", "CustomerPayBillOnline")
+    mpesa_party_b: str = env("MPESA_PARTY_B", "")
+    mpesa_callback_secret: str = env("MPESA_CALLBACK_SECRET", "")
     # The "Simulate payment" button hands out real tickets without payment, so it is off on the
     # live site unless ALLOW_TEST_PAYMENTS=yes is set on purpose (e.g. for a demo).
     allow_test_payments: bool = (os.getenv("VERCEL_ENV") != "production"
