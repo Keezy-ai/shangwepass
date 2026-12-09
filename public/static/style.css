@@ -1,4 +1,9 @@
 /* ShangwePass — hand-written styles, no build step */
+/* Fonts are served from our own site (one request, no Google round trip). Both are open-source (OFL). */
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-weight: 700 800; font-stretch: 100%;
+  font-display: swap; src: url(/static/fonts/bricolage-grotesque-latin.woff2) format("woff2"); }
+@font-face { font-family: "Plus Jakarta Sans"; font-style: normal; font-weight: 400 700;
+  font-display: swap; src: url(/static/fonts/plus-jakarta-sans-latin.woff2) format("woff2"); }
 :root {
   --ink: #1b1035; --ink-soft: #4a3f66; --cream: #fbf7f0; --paper: #fff; --line: #e8e1d4;
   --flame: #f2542d; --flame-dark: #c93d1b; --sun: #f5b700; --leaf: #1f8a5b;

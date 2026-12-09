@@ -25,7 +25,7 @@
   {% elif ev.status == "draft" %}
     <p class="alert alert-warn" style="margin-bottom:16px">Preview: this event is a draft and only you can see it. Publish it from your dashboard to start selling.</p>
   {% endif %}
-  {{ cover(ev, "ratio-21-9") }}
+  {{ cover(ev, "ratio-21-9", hero=True) }}
   <div class="event-layout">
     <div>
       <p class="eyebrow" style="letter-spacing:.04em">{{ ev.starts_at|event_date }}</p>

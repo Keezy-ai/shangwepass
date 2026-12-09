@@ -1,6 +1,6 @@
-{% macro cover(ev, cls="") -%}
+{% macro cover(ev, cls="", hero=False) -%}
   {% if ev.cover_url %}
-    <img src="{{ ev.cover_url }}" alt="" class="cover {{ cls }}">
+    <img src="{{ ev.cover_url }}" alt="" class="cover {{ cls }}" decoding="async" {% if hero %}fetchpriority="high"{% else %}loading="lazy"{% endif %}>
   {% else %}
     <div class="cover cover-gen {{ cls }}" style="--h: {{ ev.hue }}"><span>{{ ev.title[:2]|upper }}</span></div>
   {% endif %}

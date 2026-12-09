@@ -5,7 +5,8 @@ const VERSION = "{{ version }}";
 const STATIC = "sp-static-" + VERSION;
 const PAGES = "sp-pages-" + VERSION;
 const OFFLINE = "/offline";
-const PRECACHE = [OFFLINE, "/static/style.css?v=" + VERSION, "/static/icons/icon-192.png", "/static/icons/icon.svg"];
+const PRECACHE = [OFFLINE, "/static/style.css?v=" + VERSION, "/static/icons/icon-192.png", "/static/icons/icon.svg",
+  "/static/fonts/plus-jakarta-sans-latin.woff2", "/static/fonts/bricolage-grotesque-latin.woff2"];
 const PUBLIC_PAGE = /^\/(e\/[^/]+|terms|privacy|contact)?$/;
 
 self.addEventListener("install", event => {
