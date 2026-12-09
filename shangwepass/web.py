@@ -1,6 +1,7 @@
 """Templates, organizer sessions (Supabase tokens in cookies) and CSRF protection."""
 import base64
 import hashlib
+import os
 import json
 import secrets
 import time
@@ -29,7 +30,11 @@ templates.env.globals["test_payments"] = settings.allow_test_payments
 
 def _asset_version() -> str:
     css = Path(__file__).parent.parent / "public" / "static" / "style.css"
-    return hashlib.md5(css.read_bytes()).hexdigest()[:8] if css.exists() else "1"
+    if css.exists():
+        return hashlib.md5(css.read_bytes()).hexdigest()[:8]
+    # On Vercel the static folder isn't in the function bundle: use the deployed commit instead,
+    # so every deploy refreshes cached CSS and the service worker on phones.
+    return (os.environ.get("VERCEL_GIT_COMMIT_SHA") or os.environ.get("VERCEL_DEPLOYMENT_ID") or "1")[:8]
 
 
 templates.env.globals["asset_v"] = _asset_version()

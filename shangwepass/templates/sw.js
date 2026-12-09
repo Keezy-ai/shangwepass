@@ -18,6 +18,17 @@ self.addEventListener("activate", event => {
     .then(() => self.clients.claim()));
 });
 
+// A single dropped request on mobile data shouldn't show the offline page: try a few times first.
+async function fetchRetry(req, tries = 3) {
+  for (let i = 1; ; i++) {
+    try { return await fetch(req); }
+    catch (e) {
+      if (i >= tries) throw e;
+      await new Promise(r => setTimeout(r, 700 * i));
+    }
+  }
+}
+
 function cacheable(res) {
   const cc = res.headers.get("Cache-Control") || "";
   return res.ok && res.type === "basic" && !res.redirected && !/no-store|private/.test(cc);
@@ -31,7 +42,7 @@ self.addEventListener("fetch", event => {
   if (req.mode === "navigate") {
     // Network first. Public pages are saved for offline reading; everything else is not.
     const save = PUBLIC_PAGE.test(url.pathname) && !url.search;
-    event.respondWith(fetch(req).then(res => {
+    event.respondWith(fetchRetry(req).then(res => {
       if (save && cacheable(res)) {
         const copy = res.clone();
         caches.open(PAGES).then(c => c.put(req, copy));

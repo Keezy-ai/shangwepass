@@ -1,10 +1,19 @@
 {% extends "base.html" %}
-{% block title %}You're offline · ShangwePass{% endblock %}
+{% block title %}Can't reach ShangwePass{% endblock %}
 {% block head %}<meta name="robots" content="noindex">{% endblock %}
 {% block content %}
 <div class="wrap narrow center" style="padding:80px 20px">
-  <h1 style="font-size:40px">You're offline</h1>
-  <p class="muted" style="margin-top:12px">Check your internet connection, then try again.</p>
+  <h1 style="font-size:36px">Can't reach ShangwePass</h1>
+  <p class="muted" style="margin-top:12px" id="why">Your phone couldn't load this page. This usually means a weak or dropped connection.</p>
+  <p class="muted small" style="margin-top:8px">We'll try again automatically. You can also switch between Wi-Fi and mobile data.</p>
   <button class="btn btn-primary" style="margin-top:24px" onclick="location.reload()">Try again</button>
 </div>
+<script>
+(() => {
+  if (!navigator.onLine) document.getElementById("why").textContent = "Your phone is offline. Check your internet connection.";
+  const retry = () => fetch(location.href, { method: "HEAD", cache: "no-store" }).then(() => location.reload()).catch(() => {});
+  addEventListener("online", retry);
+  setInterval(retry, 5000);
+})();
+</script>
 {% endblock %}
