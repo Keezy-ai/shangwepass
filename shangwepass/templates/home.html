@@ -18,6 +18,7 @@
       <select id="when" name="when" class="input">
         {% for k, label in when_options.items() %}<option value="{{ k }}" {% if when == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
+      {% if cat %}<input type="hidden" name="cat" value="{{ cat }}">{% endif %}
       <button class="btn btn-primary">Search</button>
     </form>
     <p class="small" style="margin-top:12px;opacity:.8">Selling tickets? <a href="/dashboard" style="color:var(--sun)">Start here</a></p>
@@ -29,9 +30,14 @@
       <h2>{% if searching %}{{ events|length }} event{{ "" if events|length == 1 else "s" }} found{% else %}Upcoming events{% endif %}</h2>
       {% if searching %}<a href="/#events" class="btn btn-ghost btn-sm">Clear search</a>{% endif %}
     </div>
+    {% if chips|length > 1 %}
+    <nav class="chips" aria-label="Categories">
+      {% for slug, label, url in chips %}<a href="{{ url }}" class="chip{% if cat == slug %} chip-on{% endif %}"{% if cat == slug %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+    </nav>
+    {% endif %}
     {% if not events and searching %}
       <div class="card empty" style="margin-top:24px">
-        No events match your search. Try another word, town or date.
+        No events match your search. Try another word, town, date or category.
       </div>
     {% elif not events %}
       <div class="card empty" style="margin-top:24px">
@@ -44,6 +50,7 @@
           {{ cover(e, "ratio-16-9") }}
           <div class="body">
             <p class="eyebrow" style="letter-spacing:.04em">{{ e.starts_at|event_date }}</p>
+            {% if e.category %}<p class="cat-tag">{{ e.category|category }}</p>{% endif %}
             <h3>{{ e.title }}</h3>
             <p class="muted small">{{ [e.venue, e.city]|select|join(", ") }}</p>
             <div class="meta">

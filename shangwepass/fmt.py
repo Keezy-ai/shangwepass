@@ -6,6 +6,25 @@ from datetime import datetime, timedelta, timezone
 # Kenya is UTC+3 all year (no daylight saving).
 NAIROBI = timezone(timedelta(hours=3), "EAT")
 
+# Event categories: slug -> label. The slugs must match the check in supabase/categories.sql.
+CATEGORIES = {
+    "music": "Music",
+    "nightlife": "Parties & Nightlife",
+    "comedy": "Comedy",
+    "arts": "Arts & Culture",
+    "sports": "Sports",
+    "festival": "Festivals",
+    "faith": "Church & Gospel",
+    "business": "Business & Conferences",
+    "food": "Food & Drink",
+    "family": "Kids & Family",
+    "other": "Other",
+}
+
+
+def category_label(slug: str | None) -> str:
+    return CATEGORIES.get(slug or "", "")
+
 
 def parse_dt(value: str | None) -> datetime | None:
     if not value:

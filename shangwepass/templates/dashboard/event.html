@@ -4,6 +4,7 @@
 {% block dash %}
 <div class="stack" style="--gap:40px">
   {% if created %}<p class="alert alert-ok">Event created. Next: add your ticket types below, then publish.</p>{% endif %}
+  {% if cover_failed %}<p class="alert alert-error">The event was created, but the cover image couldn't be saved. Upload it again under Event details.</p>{% endif %}
 
   <div class="row between" style="align-items:flex-start">
     <div>
@@ -148,7 +149,7 @@
   <section id="details" class="narrow" style="margin-left:0">
     <h2 style="font-size:24px;margin-bottom:16px">Event details</h2>
     {% set action = "/dashboard/events/" ~ ev.id %}{% set button = "Save changes" %}
-    {% set error = details_error %}{% set ok = "Saved." if saved == "details" else None %}
+    {% set error = details_error %}{% set ok = "Saved." if saved == "details" else ("Cover removed." if saved == "cover_removed" else None) %}
     {% include "dashboard/_event_form.html" %}
   </section>
 </div>

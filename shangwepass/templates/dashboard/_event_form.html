@@ -1,9 +1,17 @@
 {% from "_macros.html" import csrf_field, errors with context %}
-<form method="post" action="{{ action }}" class="card card-pad form-grid cols-2">
+<form method="post" action="{{ action }}" enctype="multipart/form-data" class="card card-pad form-grid cols-2 event-form">
   {{ csrf_field() }}
   <div class="span-all">
     <label for="title">Event name</label>
     <input class="input" id="title" name="title" required maxlength="140" value="{{ ev.title or '' }}" placeholder="Nairobi Jazz Night">
+  </div>
+  <div class="span-all">
+    <label for="category">Category</label>
+    <select class="input" id="category" name="category" required>
+      <option value="" {% if not ev.category %}selected{% endif %} disabled>Choose a category</option>
+      {% for slug, label in categories.items() %}<option value="{{ slug }}" {% if ev.category == slug %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <p class="hint">Helps buyers find your event on the home page.</p>
   </div>
   <div>
     <label for="starts_at">Starts (Nairobi time)</label>
@@ -25,11 +33,40 @@
     <label for="description">Description</label>
     <textarea class="input" id="description" name="description" rows="6" maxlength="5000" placeholder="Line-up, dress code, age limit, what's included…">{{ ev.description or '' }}</textarea>
   </div>
-  <div class="span-all">
-    <label for="cover_url">Cover image link (optional)</label>
+  <fieldset class="span-all cover-field">
+    <legend>Cover image (optional)</legend>
+    {% if ev.id and ev.cover_url %}
+    <div class="cover-current">
+      <img src="{{ ev.cover_url }}" alt="Current cover" class="cover ratio-16-9">
+      <button class="btn btn-ghost btn-sm btn-danger" form="remove-cover">Remove cover</button>
+    </div>
+    {% endif %}
+    <label for="cover_file">{{ "Upload a new image" if ev.id and ev.cover_url else "Upload an image" }}</label>
+    <input class="input" id="cover_file" name="cover_file" type="file" accept="image/jpeg,image/png,image/webp">
+    <p class="hint">JPEG, PNG or WebP, up to 4 MB. A wide image (16:9, e.g. 1600 × 900) looks best. Photo location data is removed.</p>
+    <p class="alert alert-error" id="cover_file_error" role="alert" hidden></p>
+    <label for="cover_url" style="margin-top:12px">…or paste an image link</label>
     <input class="input" id="cover_url" name="cover_url" type="url" value="{{ ev.cover_url or '' }}" placeholder="https://…">
-    <p class="hint">Leave blank for a colourful generated cover.</p>
-  </div>
+    <p class="hint">Leave both empty for a colourful generated cover.</p>
+  </fieldset>
   {% if error or ok %}<div class="span-all">{{ errors(error, ok) }}</div>{% endif %}
   <div class="span-all"><button class="btn btn-dark">{{ button }}</button></div>
 </form>
+{% if ev.id and ev.cover_url %}
+<form id="remove-cover" method="post" action="/dashboard/events/{{ ev.id }}/cover/remove" hidden
+      onsubmit="return confirm('Remove the cover image?')">{{ csrf_field() }}</form>
+{% endif %}
+<script>
+(() => {
+  const input = document.getElementById("cover_file"), msg = document.getElementById("cover_file_error");
+  if (!input) return;
+  input.addEventListener("change", () => {
+    const f = input.files[0];
+    let err = "";
+    if (f && f.size > 4 * 1024 * 1024) err = "The image is too big. Use one under 4 MB.";
+    else if (f && !["image/jpeg", "image/png", "image/webp"].includes(f.type)) err = "Upload a JPEG, PNG or WebP image.";
+    msg.textContent = err; msg.hidden = !err;
+    if (err) input.value = "";
+  });
+})();
+</script>
