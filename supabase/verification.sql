@@ -250,7 +250,8 @@ begin
     'events', coalesce((select jsonb_agg(to_jsonb(ev) - 'organizer_id' order by ev.starts_at desc) from ev), '[]'::jsonb),
     'orders', coalesce((select jsonb_agg(r order by r.created_at desc) from (
       select o.id, o.buyer_name, o.buyer_phone, o.buyer_email, o.total_kes, o.status,
-             o.mpesa_receipt, o.failure_reason, o.created_at, e.title as event_title, e.slug as event_slug
+             o.mpesa_receipt, o.failure_reason, o.created_at, e.title as event_title, e.slug as event_slug,
+             o.sms_sent_at, o.sms_error  -- from sms.sql
       from public.orders o join public.events e on e.id = o.event_id
       order by o.created_at desc limit 100
     ) r), '[]'::jsonb)
