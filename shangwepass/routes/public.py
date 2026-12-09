@@ -15,7 +15,7 @@ from .. import db, fmt
 from ..config import settings
 from ..mpesa import MpesaError
 from ..payments import reconcile, request_payment
-from ..web import render
+from ..web import check_csrf, render
 
 router = APIRouter()
 log = logging.getLogger("shangwepass")
@@ -179,6 +179,53 @@ async def fetch_order(order_id: str, token: str) -> dict | None:
     if not UUID.match(order_id) or not UUID.match(token or ""):
         return None
     return await db.rpc("get_order", {"p_order_id": order_id, "p_access_token": token})
+
+
+# ---------------- Find my tickets ----------------
+
+@router.get("/tickets")
+async def find_tickets_page(request: Request):
+    return render(request, "find.html", values={})
+
+
+@router.post("/tickets")
+async def find_tickets(request: Request):
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    values = {"phone": str(form.get("phone", ""))[:20], "receipt": str(form.get("receipt", ""))[:20]}
+    phone = fmt.normalize_phone(values["phone"])
+    receipt = re.sub(r"[^A-Za-z0-9]", "", values["receipt"]).upper()
+    if not phone:
+        return render(request, "find.html", 400, values=values, error="Enter the Safaricom number you paid with, like 0712 345 678.")
+    if not 8 <= len(receipt) <= 12:
+        return render(request, "find.html", 400, values=values,
+                      error="Enter the M-Pesa code from your payment SMS. It looks like TLK4AB12CD.")
+    try:
+        found = await db.rpc("find_order", {"p_client_ip": client_ip(request), "p_phone": phone,
+                                            "p_receipt": receipt}, admin=True)
+    except db.DBError as e:
+        return render(request, "find.html", 429, values=values, error=fmt.friendly_error(e.message))
+    if not found:
+        return render(request, "find.html", 404, values=values,
+                      error="We couldn't find tickets for that phone number and M-Pesa code. Check both and try again.")
+    return RedirectResponse(f"/orders/{found['order_id']}?t={found['access_token']}", status_code=303)
+
+
+# ---------------- Information pages ----------------
+
+@router.get("/terms")
+async def terms(request: Request):
+    return render(request, "terms.html")
+
+
+@router.get("/privacy")
+async def privacy(request: Request):
+    return render(request, "privacy.html")
+
+
+@router.get("/contact")
+async def contact(request: Request):
+    return render(request, "contact.html")
 
 
 @router.get("/orders/{order_id}")

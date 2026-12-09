@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field with context %}
+{% block title %}Find my tickets · ShangwePass{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<div class="wrap" style="padding-top:40px;padding-bottom:56px;max-width:480px">
+  <h1 style="font-size:36px">Find my tickets</h1>
+  <p class="muted" style="margin-top:8px">Closed the page or changed phones? Enter the number you paid with and the M-Pesa code from your payment SMS.</p>
+  <form method="post" action="/tickets" class="card card-pad stack" style="margin-top:24px">
+    {{ csrf_field() }}
+    {% if error %}<div class="alert alert-error" role="alert">{{ error }}</div>{% endif %}
+    <div>
+      <label for="phone">M-Pesa phone number</label>
+      <input class="input" id="phone" name="phone" type="tel" inputmode="tel" required placeholder="0712 345 678" autocomplete="tel" value="{{ values.phone or '' }}">
+    </div>
+    <div>
+      <label for="receipt">M-Pesa code</label>
+      <input class="input mono" id="receipt" name="receipt" required placeholder="TLK4AB12CD" autocomplete="off" maxlength="20" style="text-transform:uppercase" value="{{ values.receipt or '' }}">
+      <p class="hint">It's at the start of the M-Pesa SMS you got when you paid, e.g. "TLK4AB12CD Confirmed. Ksh…"</p>
+    </div>
+    <button class="btn btn-primary btn-block">Show my tickets</button>
+  </form>
+  <p class="muted small center" style="margin-top:16px">Still stuck? <a href="/contact">Contact us</a></p>
+</div>
+{% endblock %}

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Contact · ShangwePass{% endblock %}
+{% block content %}
+<div class="wrap narrow prose" style="padding-top:40px;padding-bottom:56px">
+  <h1>Contact us</h1>
+  <p class="lead-muted">We're here to help with tickets, payments and events.</p>
+  <div class="card card-pad stack" style="margin-top:24px">
+    {% if support.email or support.phone %}
+      {% if support.email %}<p><strong>Email:</strong> <a href="mailto:{{ support.email }}">{{ support.email }}</a></p>{% endif %}
+      {% if support.phone %}<p><strong>Phone / WhatsApp:</strong> <a href="tel:{{ support.phone|replace(' ', '') }}">{{ support.phone }}</a></p>{% endif %}
+    {% else %}
+      <p class="muted">Our support contacts will be listed here shortly.</p>
+    {% endif %}
+  </div>
+  <h2>Before you get in touch</h2>
+  <ul>
+    <li><strong>Lost your tickets?</strong> Get them back at <a href="/tickets">Find my tickets</a> with your phone number and M-Pesa code.</li>
+    <li><strong>Paid but no ticket?</strong> Send us your M-Pesa code and the phone number you paid with. Don't pay again.</li>
+    <li><strong>Questions about an event</strong> (time, venue, age limits, what to bring) are best answered by the organizer named on the event page.</li>
+    <li><strong>Want to sell tickets?</strong> <a href="/dashboard">Create an organizer account</a>. Read the <a href="/terms#organizers">organizer terms</a> first.</li>
+  </ul>
+</div>
+{% endblock %}

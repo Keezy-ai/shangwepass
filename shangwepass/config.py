@@ -28,6 +28,10 @@ class Settings:
     mpesa_transaction_type: str = env("MPESA_TRANSACTION_TYPE", "CustomerPayBillOnline")
     mpesa_party_b: str = env("MPESA_PARTY_B", "")
     mpesa_callback_secret: str = env("MPESA_CALLBACK_SECRET", "")
+    # Shown on the Contact, Terms and Privacy pages
+    support_email: str = env("SUPPORT_EMAIL", "")
+    support_phone: str = env("SUPPORT_PHONE", "")
+    commission_percent: str = env("COMMISSION_PERCENT", "5")
     # The "Simulate payment" button hands out real tickets without payment, so it is off on the
     # live site unless ALLOW_TEST_PAYMENTS=yes is set on purpose (e.g. for a demo).
     allow_test_payments: bool = (os.getenv("VERCEL_ENV") != "production"

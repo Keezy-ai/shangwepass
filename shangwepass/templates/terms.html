@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Terms of use · ShangwePass{% endblock %}
+{% block content %}
+<div class="wrap narrow prose" style="padding-top:40px;padding-bottom:56px">
+  <h1>Terms of use</h1>
+  <p class="muted">Last updated 9 December 2026</p>
+  <p>ShangwePass is an online platform that lets event organizers sell tickets and lets buyers pay for them with M-Pesa. By buying a ticket or creating an account you agree to these terms.</p>
+
+  <h2>1. Who does what</h2>
+  <p>ShangwePass sells tickets on behalf of event organizers. The organizer named on each event page runs that event and is responsible for it: the venue, the programme, safety, age limits, and delivering what was advertised. ShangwePass is not the organizer of events listed by others.</p>
+  <p>New events are reviewed before they go on sale, but ShangwePass does not guarantee any event.</p>
+
+  <h2>2. Buying tickets</h2>
+  <ul>
+    <li>Prices are in Kenya Shillings and are the full amount you pay. You pay through M-Pesa to the till shown in the payment prompt.</li>
+    <li>Tickets are held for 15 minutes while you pay. If payment isn't completed in that time, the tickets are released.</li>
+    <li>Your tickets are issued as soon as M-Pesa confirms payment. You can always get them back at <a href="/tickets">Find my tickets</a> using your phone number and M-Pesa code.</li>
+    <li>If M-Pesa takes your money but no ticket appears, contact us with your M-Pesa code. Don't pay a second time.</li>
+  </ul>
+
+  <h2>3. Using your ticket</h2>
+  <ul>
+    <li>Each ticket has its own QR code and admits <strong>one person, once</strong>. It is scanned at the entrance and can't be used again.</li>
+    <li>Anyone holding your QR code can use it. Don't post it online or share it. If a copy is scanned first, the ticket will show as used and entry may be refused.</li>
+    <li>The organizer may refuse entry under the event's own rules (for example age limits, security checks, or arriving after the doors close).</li>
+    <li>Reselling tickets above face value is not allowed. Resold tickets may be cancelled.</li>
+  </ul>
+
+  <h2>4. Refunds</h2>
+  <ul>
+    <li><strong>Event cancelled:</strong> you get a full refund of the ticket price to the M-Pesa number you paid with.</li>
+    <li><strong>Event postponed or significantly changed</strong> (date, venue or main act): your ticket stays valid for the new arrangement. If you can't attend, you can ask for a refund within 7 days of the change being announced.</li>
+    <li><strong>Otherwise</strong> tickets are not refundable, unless the organizer agrees to a refund.</li>
+    <li>If you paid more or less than the order total, or paid after your tickets were released and the event sold out, we refund what you paid.</li>
+    <li>Refunds are usually sent within 7 working days of being approved.</li>
+  </ul>
+
+  <h2 id="organizers">5. Organizers</h2>
+  <ul>
+    <li>You must give accurate event details and only sell tickets for events you are entitled to run.</li>
+    <li>Events are reviewed before going on sale. ShangwePass may refuse, pause or remove an event, for example if details are misleading or unlawful.</li>
+    <li><strong>Fee:</strong> ShangwePass charges a service fee of <strong>{{ support.commission }}%</strong> of the value of each ticket sold. Buyers pay the ticket price you set; the fee is deducted from what is paid out to you. There is no fee on free tickets.</li>
+    <li><strong>Payouts:</strong> ticket money is collected by ShangwePass and paid out to you, less the fee and any refunds, after the event. The payout method and timing are agreed with you before your first event goes on sale.</li>
+    <li>If you cancel an event, buyers are refunded in full and the fee is not charged on refunded tickets. ShangwePass may recover refunds already paid out to you.</li>
+    <li>You are responsible for your event and for any taxes or licences it needs.</li>
+    <li>Buyer details you can see (names, emails, phone numbers) may only be used to run your event, and must be handled in line with the Data Protection Act, 2019.</li>
+    <li>Gate staff you add can only scan tickets for your event; you are responsible for who you add.</li>
+  </ul>
+
+  <h2>6. Accounts and fair use</h2>
+  <p>Keep your password private. Don't try to get around payments, overload the site, or access other people's tickets or data. We may suspend accounts that do.</p>
+
+  <h2>7. Liability</h2>
+  <p>ShangwePass is responsible for selling and issuing tickets correctly and for handling refunds as set out above. ShangwePass is not responsible for how an event is run or for loss or injury at an event. Nothing in these terms limits rights you have under Kenyan consumer protection law.</p>
+
+  <h2>8. Changes and law</h2>
+  <p>We may update these terms; the date at the top shows the latest version. These terms are governed by the laws of Kenya.</p>
+  <p>Questions? <a href="/contact">Contact us</a>. See also our <a href="/privacy">privacy policy</a>.</p>
+</div>
+{% endblock %}

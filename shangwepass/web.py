@@ -32,6 +32,8 @@ def _asset_version() -> str:
 
 
 templates.env.globals["asset_v"] = _asset_version()
+templates.env.globals["support"] = {"email": settings.support_email, "phone": settings.support_phone,
+                                    "commission": settings.commission_percent}
 
 
 def render(request: Request, name: str, status_code: int = 200, **ctx):

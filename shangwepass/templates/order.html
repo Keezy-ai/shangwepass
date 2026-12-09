@@ -58,6 +58,7 @@
       <h1 style="margin-top:8px;font-size:40px">You're going, {{ order.buyer_name.split(" ")[0] }}!</h1>
       <p class="muted" style="margin-top:8px">Show these QR codes at the entrance. Bookmark this page or screenshot your tickets.</p>
       <button class="btn btn-ghost no-print" style="margin-top:16px" onclick="window.print()">Print / save as PDF</button>
+      <p class="muted small no-print" style="margin-top:12px">Lost this page? Get it back any time at <a href="/tickets">Find my tickets</a> with your phone number and M-Pesa code. Each QR code works once: don't share it.</p>
     </div>
     <div class="stack" style="margin-top:32px">
       {% for t in order.tickets %}

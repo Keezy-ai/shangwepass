@@ -21,12 +21,16 @@
       <a href="/" class="logo"><span class="logo-mark">S</span><span>Shangwe<em>Pass</em></span></a>
       <div class="nav-links">
         <a href="/">Events</a>
+        <a href="/tickets">My tickets</a>
         <a href="/dashboard">For organizers</a>
       </div>
     </nav>
   </header>
   <main>{% block content %}{% endblock %}</main>
-  <footer class="site-footer">ShangwePass · Tickets paid with M-Pesa · Made in Kenya</footer>
+  <footer class="site-footer">
+    <nav class="footer-links"><a href="/tickets">Find my tickets</a><a href="/contact">Contact</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/dashboard">Sell tickets</a></nav>
+    <p>ShangwePass · Tickets paid with M-Pesa · Made in Kenya</p>
+  </footer>
   {% block scripts %}{% endblock %}
 </body>
 </html>

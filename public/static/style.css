@@ -190,3 +190,14 @@ details.tt-edit > summary::-webkit-details-marker { display: none; }
 .search { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 28px; max-width: 760px; }
 .search .input { background: #fff; color: var(--ink); }
 @media (min-width: 720px) { .search { grid-template-columns: 2fr 1fr 1fr auto; } }
+
+/* Footer links and text pages */
+.footer-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 20px; margin-bottom: 8px; }
+.footer-links a { color: inherit; }
+.prose h1 { font-size: 36px; }
+.prose h2 { font-size: 22px; margin-top: 32px; margin-bottom: 8px; }
+.prose p, .prose li { line-height: 1.65; }
+.prose p + p { margin-top: 10px; }
+.prose ul { padding-left: 20px; display: grid; gap: 6px; }
+.prose a { color: var(--flame-dark); }
+.lead-muted { color: var(--ink-soft); font-size: 18px; margin-top: 8px; }
