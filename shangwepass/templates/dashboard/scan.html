@@ -3,7 +3,10 @@
 {% block dash %}
 <div style="max-width:520px;margin:0 auto" class="stack">
   <a href="{{ '/dashboard/events/' ~ ev.id if ev.is_organizer else '/dashboard' }}" class="muted small" style="text-decoration:none">← {{ "Back to event" if ev.is_organizer else "Your events" }}</a>
-  <h1 style="font-size:32px">Check-in</h1>
+  <div class="row" style="justify-content:space-between">
+    <h1 style="font-size:32px">Check-in</h1>
+    <span id="net" class="pill pill-published" role="status">● Online</span>
+  </div>
   <p class="muted" style="margin-top:-8px">{{ ev.title }}</p>
   <div class="viewfinder">
     <video id="video" playsinline muted hidden></video>
@@ -31,34 +34,92 @@
 (() => {
   const video = document.getElementById("video"), canvas = document.getElementById("canvas");
   const result = document.getElementById("result"), countEl = document.getElementById("count");
+  const net = document.getElementById("net");
   let last = { code: "", at: 0 }, busy = false, count = 0;
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+  // Online/offline indicator
+  const setOnline = on => {
+    net.className = "pill " + (on ? "pill-published" : "pill-pending");
+    net.textContent = on ? "● Online" : "● Offline";
+  };
+  addEventListener("online", () => setOnline(true));
+  addEventListener("offline", () => setOnline(false));
+  setOnline(navigator.onLine);
+
+  // Only the server decides if a ticket is valid. Without its answer we never show green.
+  const RETRY_WAITS = [1000, 2000, 4000, 8000];
+  class NoConnection extends Error {}
+  const wait = ms => new Promise(done => {  // retry sooner if the phone reconnects
+    const finish = () => { clearTimeout(t); removeEventListener("online", finish); done(); };
+    const t = setTimeout(finish, ms);
+    addEventListener("online", finish);
+  });
+
+  async function post(code) {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 10000);
+    let res;
+    try {
+      res = await fetch("/dashboard/events/{{ ev.id }}/checkin", {
+        method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": "{{ csrf }}" },
+        body: JSON.stringify({ code }), signal: ctrl.signal,
+      });
+    } catch { throw new NoConnection(); } finally { clearTimeout(timer); }
+    if ([502, 503, 504].includes(res.status)) throw new NoConnection();
+    if (res.redirected || !(res.headers.get("content-type") || "").includes("json")) {
+      return { result: "error", message: "You were signed out. Reload this page and sign in again." };
+    }
+    const r = await res.json().catch(() => ({ result: "error", message: "Unexpected reply. Try again." }));
+    return r.result ? r : { result: "error", message: r.error || "Something went wrong. Try again." };
+  }
+
+  function show(tone, title, html) {
+    result.className = "scan-result " + tone;
+    result.innerHTML = `<h2>${title}</h2>` + html;
+    result.hidden = false;
+  }
 
   async function submit(code, force) {
     const now = Date.now();
     if (busy || (!force && code === last.code && now - last.at < 4000)) return;
     busy = true; last = { code, at: now };
-    let r;
-    try {
-      const res = await fetch("/dashboard/events/{{ ev.id }}/checkin", {
-        method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": "{{ csrf }}" },
-        body: JSON.stringify({ code }),
-      });
-      r = await res.json();
-    } catch { r = { result: "error", message: "No connection" }; }
+    const codeLine = `<p class="mono small" style="opacity:.8;margin-top:4px">${esc(code.toUpperCase())}</p>`;
+    let r, tries = 0;
+    while (!r) {
+      try {
+        r = await post(code);
+        setOnline(true);
+      } catch {
+        setOnline(false);
+        if (tries === RETRY_WAITS.length) break;
+        show("scan-warn", "No connection, retrying…",
+             `<p style="margin-top:4px">Do not let in yet. Attempt ${tries + 2} of ${RETRY_WAITS.length + 1}.</p>` + codeLine);
+        await wait(RETRY_WAITS[tries++]);
+      }
+    }
+    busy = false;
+    if (!r) {
+      show("scan-warn", "No connection: not checked in",
+           `<p style="margin-top:4px">Do not let in yet. Move to better signal and try again.</p>` + codeLine +
+           `<button class="btn btn-dark btn-sm" style="margin-top:12px" id="retry">Try again</button>`);
+      document.getElementById("retry").addEventListener("click", () => submit(code, true));
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      return;
+    }
+    // A retry may have reached the server the first time and only lost the reply, so a "used"
+    // answer after a dropped connection could be this same scan. Show it in amber, not green.
+    const maybeOurs = r.result === "already_checked_in" && tries > 0;
     const titles = { ok: "✓ Welcome in", already_checked_in: "✗ USED: do not let in", not_found: "✗ Invalid ticket",
                      wrong_event: "✗ Ticket for another event", error: "✗ Error" };
-    const tone = r.result === "ok" ? "scan-ok" : "scan-bad";
-    result.className = "scan-result " + tone;
-    result.innerHTML = `<h2>${titles[r.result] || "✗ Error"}</h2>` +
+    const tone = r.result === "ok" ? "scan-ok" : maybeOurs ? "scan-warn" : "scan-bad";
+    show(tone, maybeOurs ? "Check: already checked in" : (titles[r.result] || "✗ Error"),
       (r.holder_name ? `<p style="font-size:18px;margin-top:4px">${esc(r.holder_name)} · ${esc(r.type)}</p>` : "") +
       (r.checked_in_time ? `<p class="small">${r.result === "ok" ? "Checked in at" : "This ticket was already scanned at"} ${esc(r.checked_in_time)}</p>` : "") +
+      (maybeOurs ? `<p class="small">The connection dropped during this scan, so this may be the same scan going through. Let in only if that time is just now and the holder's name matches.</p>` : "") +
       (r.code ? `<p class="mono small" style="opacity:.8;margin-top:4px">${esc(r.code)}</p>` : "") +
-      (r.message ? `<p class="small">${esc(r.message)}</p>` : "");
-    result.hidden = false;
+      (r.message ? `<p class="small">${esc(r.message)}</p>` : ""));
     if (r.result === "ok") countEl.textContent = ++count;
     if (navigator.vibrate) navigator.vibrate(r.result === "ok" ? 80 : [60, 60, 60]);
-    busy = false;
   }
 
   function tick() {

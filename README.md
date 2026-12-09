@@ -27,7 +27,8 @@ button, so you can test everything before you have M-Pesa keys.
 | `shangwepass/payments.py`, `mpesa.py` | M-Pesa STK push, status queries, test mode |
 | `shangwepass/db.py` | Small async client for Supabase REST and Auth |
 | `shangwepass/templates/` | HTML pages |
-| `public/static/` | CSS and the QR scanner library (jsQR) |
+| `public/static/` | CSS, app icons and the QR scanner library (jsQR) |
+| `shangwepass/templates/sw.js` | Service worker (served at `/sw.js`): installable app, offline page, never caches private pages |
 | `supabase/schema.sql` | Database tables, access rules and order functions |
 | `supabase/sales.sql` | Organizer sales numbers (paid tickets and money, today and this week) |
 | `supabase/approval.sql` | Event approval: new events go on sale only after an admin approves them |

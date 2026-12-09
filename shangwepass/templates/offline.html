@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}You're offline · ShangwePass{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<div class="wrap narrow center" style="padding:80px 20px">
+  <h1 style="font-size:40px">You're offline</h1>
+  <p class="muted" style="margin-top:12px">Check your internet connection, then try again.</p>
+  <button class="btn btn-primary" style="margin-top:24px" onclick="location.reload()">Try again</button>
+</div>
+{% endblock %}

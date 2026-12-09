@@ -89,6 +89,9 @@ class SessionMiddleware(BaseHTTPMiddleware):
         # Order links carry a private token: never send the full URL to other sites.
         response.headers.setdefault("Referrer-Policy", "same-origin")
         response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
+        # Signed-in and order pages carry personal data and CSRF tokens: never store them in any cache.
+        if needs_user or request.url.path.startswith(("/orders", "/tickets")):
+            response.headers.setdefault("Cache-Control", "no-store")
         if CSRF not in request.cookies:
             response.set_cookie(CSRF, request.state.csrf, httponly=True, samesite="lax",
                                 secure=settings.secure_cookies, max_age=60 * 60 * 24 * 30)
