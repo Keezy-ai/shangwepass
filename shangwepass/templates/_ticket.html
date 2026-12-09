@@ -1,0 +1,46 @@
+{# One ticket: the moving QR while it can be used, or what happened to it. Used by order.html and ticket.html. #}
+{% macro ticket_card(t, event, place, label, token, back, now_ms, can_send) -%}
+<div class="card ticket">
+  <div class="stub">
+    <p class="eyebrow" style="letter-spacing:.06em">{{ t.type }}{% if label %} · {{ label }}{% endif %}</p>
+    <h3>{{ event.title }}</h3>
+    <p class="muted" style="margin-top:8px">{{ event.starts_at|event_date }}</p>
+    {% if place %}<p class="muted">{{ place }}</p>{% endif %}
+    <p style="margin-top:16px" class="small">Holder: <strong>{{ t.holder_name }}</strong></p>
+    {% if t.transferred_at %}
+      <p class="pill pill-pending" style="margin-top:8px">Sent to {{ t.transferred_to or "someone else" }}</p>
+      <p class="muted small" style="margin-top:6px">This copy no longer works at the gate.</p>
+    {% elif t.checked_in_at %}
+      <p class="pill pill-cancelled" style="margin-top:8px">Used at entry</p>
+    {% elif can_send %}
+      <details class="send-ticket no-print" style="margin-top:12px">
+        <summary class="small">Send this ticket to someone</summary>
+        <form method="post" action="/tickets/send" class="stack" style="margin-top:10px;gap:8px">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="code" value="{{ t.code }}">
+          <input type="hidden" name="t" value="{{ token }}">
+          <input type="hidden" name="back" value="{{ back }}">
+          <label class="small" for="n-{{ t.code }}">Their full name</label>
+          <input class="input" id="n-{{ t.code }}" name="name" required minlength="2" maxlength="120" autocomplete="off">
+          <label class="small" for="p-{{ t.code }}">Their phone number</label>
+          <input class="input" id="p-{{ t.code }}" name="phone" type="tel" inputmode="tel" required placeholder="0712 345 678" autocomplete="off">
+          <p class="hint">They get a new ticket with their own QR code. This one stops working straight away. You can't undo this.</p>
+          <button class="btn btn-dark btn-sm">Send ticket</button>
+        </form>
+      </details>
+    {% endif %}
+  </div>
+  <div class="qr">
+    {% if t.qr_key %}
+      <div class="live-qr" data-live-qr data-code="{{ t.code }}" data-key="{{ t.qr_key }}" data-server-now="{{ now_ms }}">
+        <div class="live-qr-img" aria-live="off"></div>
+        <div class="live-qr-track" aria-hidden="true"><div class="live-qr-bar"></div></div>
+        <p class="live-qr-note small">Live code · changes every 30s</p>
+        <p class="live-qr-fallback small">This phone can't show the live QR. Show staff the code below and your ID.</p>
+      </div>
+      <p class="print-only small">Show this code and your ID at the entrance.</p>
+    {% endif %}
+    <code class="mono" style="font-weight:600;letter-spacing:.06em">{{ t.code }}</code>
+  </div>
+</div>
+{%- endmacro %}

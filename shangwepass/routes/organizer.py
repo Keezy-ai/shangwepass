@@ -448,7 +448,7 @@ async def check_in(request: Request, event_id: str):
     _, token = require_user(request)
     check_csrf(request, request.headers.get("x-csrf-token"))
     body = await request.json()
-    code = str(body.get("code", ""))[:40]
+    code = str(body.get("code", ""))[:64]  # a moving QR is "<code>.<counter>.<signature>"
     try:
         result = await db.rpc("check_in_ticket", {"p_event_id": event_id, "p_code": code}, token)
     except db.DBError as e:
@@ -632,17 +632,22 @@ def _cell(value) -> str:
 async def attendees_csv(request: Request, event_id: str):
     ev, token = await own_event(request, event_id)
     tickets, _ = await db.select("tickets", {
-        "event_id": f"eq.{event_id}", "order": "created_at",
-        "select": "code,holder_name,checked_in_at,ticket_types(name),orders(buyer_email,buyer_phone,mpesa_receipt,paid_at)",
+        "event_id": f"eq.{event_id}", "order": "created_at", "transferred_at": "is.null",  # sent-on copies don't count
+        "select": "code,holder_name,holder_phone,transferred_from,checked_in_at,ticket_types(name),"
+                  "orders(buyer_email,buyer_phone,mpesa_receipt,paid_at)",
     }, token)
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["Ticket code", "Ticket type", "Name", "Email", "Phone", "M-Pesa receipt", "Paid at", "Checked in at"])
+    w.writerow(["Ticket code", "Ticket type", "Name", "Email", "Phone", "M-Pesa receipt", "Paid at", "Checked in at",
+                "Received from buyer"])
     for t in tickets:
         o = t["orders"]
-        w.writerow([_cell(x) for x in (t["code"], t["ticket_types"]["name"], t["holder_name"], o["buyer_email"],
-                                       o["buyer_phone"], o["mpesa_receipt"], fmt.event_date(o["paid_at"]),
-                                       fmt.event_date(t["checked_in_at"]))])
+        sent_on = bool(t.get("transferred_from"))  # the holder got it from the buyer: their own phone, no email
+        w.writerow([_cell(x) for x in (t["code"], t["ticket_types"]["name"], t["holder_name"],
+                                       "" if sent_on else o["buyer_email"],
+                                       t.get("holder_phone") if sent_on else o["buyer_phone"],
+                                       o["mpesa_receipt"], fmt.event_date(o["paid_at"]),
+                                       fmt.event_date(t["checked_in_at"]), "Yes" if sent_on else "")])
     return Response("﻿" + out.getvalue(), media_type="text/csv; charset=utf-8", headers={
         "Content-Disposition": f"attachment; filename=\"{quote(ev['slug'])}-attendees.csv\"",
         "Cache-Control": "no-store",

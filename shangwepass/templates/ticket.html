@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_ticket.html" import ticket_card with context %}
+{% block title %}Your ticket · ShangwePass{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<div class="wrap narrow" style="padding-top:40px;padding-bottom:48px">
+  <div class="center">
+    {% if ticket.transferred_at %}
+      <h1 style="font-size:36px">You sent this ticket on</h1>
+      <p class="muted" style="margin-top:8px">It now belongs to {{ ticket.transferred_to or "someone else" }} and this copy no longer works.</p>
+    {% elif ticket.checked_in_at %}
+      <h1 style="font-size:36px">Ticket used</h1>
+      <p class="muted" style="margin-top:8px">This ticket was scanned at the entrance.</p>
+    {% else %}
+      <p class="eyebrow" style="color:var(--leaf)">Ticket for {{ ticket.holder_name }}</p>
+      <h1 style="margin-top:8px;font-size:36px">You're going!</h1>
+      <p class="muted" style="margin-top:8px">Open this page at the entrance and show the QR code. It changes every 30 seconds, so screenshots won't work. Open it before you get to the gate in case the signal there is weak.</p>
+      <div class="no-print" style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+        <a class="btn btn-wa" href="https://wa.me/?text={{ ('My ShangwePass ticket for ' ~ ticket.event.title ~ ' (' ~ (ticket.event.starts_at|event_date) ~ '): ' ~ ticket_url)|urlencode }}" target="_blank" rel="noopener">Send to my WhatsApp</a>
+      </div>
+      <p class="muted small no-print" style="margin-top:8px">Keep this link private: anyone with it can use your ticket.</p>
+    {% endif %}
+  </div>
+  <div class="stack" style="margin-top:32px">
+    {{ ticket_card(ticket, ticket.event, place, "", token, "/ticket/" ~ ticket.id ~ "?t=" ~ token, now_ms, can_send) }}
+  </div>
+  {% if can_send and not ticket.transferred_at and not ticket.checked_in_at %}
+  <div class="card card-pad small no-print" style="margin-top:24px">
+    <h2 style="font-size:16px;font-family:var(--sans)">Bought this ticket from someone?</h2>
+    <p class="muted" style="margin-top:6px">The person who sent it may still have this link. Lock the ticket to you: you get a fresh link and QR code that only you have, and this link stops working.</p>
+    <form method="post" action="/tickets/send" style="margin-top:12px">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="code" value="{{ ticket.code }}">
+      <input type="hidden" name="t" value="{{ token }}">
+      <input type="hidden" name="back" value="/ticket/{{ ticket.id }}?t={{ token }}">
+      <input type="hidden" name="name" value="{{ ticket.holder_name }}">
+      <input type="hidden" name="self" value="1">
+      <label class="small" for="lock-phone">Your phone number</label>
+      <div class="row" style="flex-wrap:nowrap;margin-top:6px">
+        <input class="input" id="lock-phone" name="phone" type="tel" inputmode="tel" required placeholder="0712 345 678">
+        <button class="btn btn-ghost btn-nowrap">Lock to me</button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
+  <p class="center small" style="margin-top:24px"><a href="/e/{{ ticket.event.slug }}">Event details</a></p>
+</div>
+{% endblock %}
+{% block scripts %}
+{% if ticket.qr_key %}<script src="/static/liveqr.js?v={{ asset_v }}" defer></script>{% endif %}
+{% endblock %}

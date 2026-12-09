@@ -184,3 +184,20 @@ async def send_ticket_sms(order_id: str | None, resend: bool = False) -> str:
         log.warning("Ticket SMS for %s not sent: %s", order_id,
                     "timed out" if isinstance(e, asyncio.TimeoutError) else type(e).__name__)
         return "failed"
+
+
+async def send_transfer_sms(phone: str, from_name: str, title: str, starts_at: str | None, link: str) -> str:
+    """Texts someone the link to a ticket that was just sent to them. Returns "sent", "failed" or "off".
+    Never raises. Each ticket can be sent on at most 5 times (supabase/transfer.sql), which caps
+    how many texts one ticket can trigger."""
+    if settings.sms_mode not in ("mock", "sandbox", "live"):
+        return "off"
+    who = _trim(_gsm(from_name.split(" ")[0]) if from_name else "", 20) or "Someone"
+    what = ", ".join(x for x in (_trim(_gsm(title), 40), _when(starts_at)) if x)
+    message = f"ShangwePass: {who} sent you a ticket for {what}. Open at the gate: {link}"
+    try:
+        await asyncio.wait_for(deliver(phone, message), BUDGET)
+        return "sent"
+    except Exception as e:  # noqa: BLE001 - the transfer already happened; the sender also gets a WhatsApp button
+        log.warning("Transfer SMS not sent: %s", "timed out" if isinstance(e, asyncio.TimeoutError) else type(e).__name__)
+        return "failed"

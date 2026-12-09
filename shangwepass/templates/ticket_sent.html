@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Ticket sent · ShangwePass{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<div class="wrap narrow center" style="padding-top:56px;padding-bottom:56px">
+  <p class="eyebrow" style="color:var(--leaf)">Done</p>
+  <h1 style="margin-top:8px;font-size:36px">Ticket sent to {{ to_name }}</h1>
+  <p class="muted" style="margin-top:12px;max-width:520px;margin-left:auto;margin-right:auto">
+    {{ to_name }} now has a new ticket with their own QR code. Your old copy no longer works.
+    {% if sms == "sent" %}We've texted them the link at {{ phone_display }}.{% else %}Send them their link now:{% endif %}
+  </p>
+  <div style="margin-top:24px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+    <a class="btn btn-wa" href="https://wa.me/{{ phone }}?text={{ ('Here is your ticket for ' ~ event_title ~ '. Open this link at the entrance (the QR code changes every 30 seconds): ' ~ link)|urlencode }}" target="_blank" rel="noopener">Send on WhatsApp</a>
+    <a class="btn btn-ghost" href="{{ back }}">Back to my tickets</a>
+  </div>
+  <p class="muted small" style="margin-top:16px">If {{ to_name }} bought it from you, they can tap "Lock to me" on their ticket page to get a link only they know.</p>
+</div>
+{% endblock %}

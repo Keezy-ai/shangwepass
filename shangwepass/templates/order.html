@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf_field with context %}
+{% from "_ticket.html" import ticket_card with context %}
 {% block title %}Your tickets · ShangwePass{% endblock %}
 {% block head %}<meta name="robots" content="noindex">{% endblock %}
 {% block content %}
@@ -56,31 +57,18 @@
     <div class="center">
       <p class="eyebrow" style="color:var(--leaf)">Payment confirmed</p>
       <h1 style="margin-top:8px;font-size:40px">You're going, {{ order.buyer_name.split(" ")[0] }}!</h1>
-      <p class="muted" style="margin-top:8px">Show these QR codes at the entrance. Bookmark this page or screenshot your tickets.</p>
+      <p class="muted" style="margin-top:8px">Open this page at the entrance and show the QR code. It changes every 30 seconds, so screenshots won't work. Open it before you get to the gate in case the signal there is weak.</p>
       {% if order.sms_sent_at %}<p class="muted small" style="margin-top:8px">We've also sent your ticket link by SMS to {{ "0" ~ order.buyer_phone[4:] }}.</p>{% endif %}
       <div class="no-print" style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
         <a class="btn btn-wa" href="https://wa.me/?text={{ ('My ShangwePass tickets for ' ~ order.event.title ~ ' (' ~ (order.event.starts_at|event_date) ~ '): ' ~ ticket_url)|urlencode }}" target="_blank" rel="noopener">Send to my WhatsApp</a>
         <button class="btn btn-ghost" onclick="window.print()">Print / save as PDF</button>
       </div>
       <p class="muted small no-print" style="margin-top:8px">On WhatsApp, pick "Message yourself" (your own number) to keep your tickets in your chats.</p>
-      <p class="muted small no-print" style="margin-top:12px">Lost this page? Get it back any time at <a href="/tickets">Find my tickets</a> with your phone number and M-Pesa code. Each QR code works once: don't share it.</p>
+      <p class="muted small no-print" style="margin-top:12px">Lost this page? Get it back any time at <a href="/tickets">Find my tickets</a> with your phone number and M-Pesa code. Buying for friends? Use "Send this ticket to someone" so each person gets their own QR code.</p>
     </div>
     <div class="stack" style="margin-top:32px">
       {% for t in order.tickets %}
-      <div class="card ticket">
-        <div class="stub">
-          <p class="eyebrow" style="letter-spacing:.06em">{{ t.type }} · Ticket {{ loop.index }} of {{ loop.length }}</p>
-          <h3>{{ order.event.title }}</h3>
-          <p class="muted" style="margin-top:8px">{{ order.event.starts_at|event_date }}</p>
-          {% if place %}<p class="muted">{{ place }}</p>{% endif %}
-          <p style="margin-top:16px" class="small">Holder: <strong>{{ t.holder_name }}</strong></p>
-          {% if t.checked_in_at %}<p class="pill pill-cancelled" style="margin-top:8px">Used at entry</p>{% endif %}
-        </div>
-        <div class="qr">
-          <img src="{{ t.qr }}" alt="QR code for ticket {{ t.code }}">
-          <code class="mono" style="font-weight:600;letter-spacing:.06em">{{ t.code }}</code>
-        </div>
-      </div>
+      {{ ticket_card(t, order.event, place, "Ticket " ~ loop.index ~ " of " ~ loop.length, token, "/orders/" ~ order.id ~ "?t=" ~ token, now_ms, can_send) }}
       {% endfor %}
     </div>
   {% endif %}
@@ -102,6 +90,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
+{% if order.status == "paid" %}<script src="/static/liveqr.js?v={{ asset_v }}" defer></script>{% endif %}
 {% if order.status == "pending" %}
 <script>
 (() => {

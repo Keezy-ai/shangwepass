@@ -1,5 +1,4 @@
 """Pages and APIs for ticket buyers, plus the M-Pesa callback."""
-import base64
 import hmac
 import logging
 import re
@@ -8,8 +7,6 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlencode
 from xml.sax.saxutils import escape as xml_escape
 
-import qrcode
-import qrcode.image.svg
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 
@@ -202,12 +199,6 @@ def client_ip(request: Request) -> str:
     return (ip.strip() or (request.client.host if request.client else ""))[:64]
 
 
-def qr_svg(text: str) -> str:
-    img = qrcode.make(text, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=4,
-                      error_correction=qrcode.constants.ERROR_CORRECT_M)
-    return "data:image/svg+xml;base64," + base64.b64encode(img.to_string()).decode()
-
-
 async def fetch_order(order_id: str, token: str) -> dict | None:
     if not UUID.match(order_id) or not UUID.match(token or ""):
         return None
@@ -370,13 +361,87 @@ async def order_page(request: Request, order_id: str, t: str = "", msg: str = ""
     if order["status"] == "pending":
         await reconcile(order_id)
         order = await fetch_order(order_id, t)
-    for ticket in order["tickets"]:
-        ticket["qr"] = qr_svg(ticket["code"])
     messages = {"resent": "We sent a new M-Pesa prompt to your phone.",
                 "resend_failed": "We couldn't reach M-Pesa. Wait a moment and try again."}
     ticket_url = f"{settings.app_url}/orders/{quote(str(order['id']))}?t={quote(str(t))}"
-    return render(request, "order.html", order=order, token=t, message=messages.get(msg), ticket_url=ticket_url,
-                  place=", ".join(x for x in (order["event"]["venue"], order["event"]["city"]) if x))
+    response = render(request, "order.html", order=order, token=t, message=messages.get(msg), ticket_url=ticket_url,
+                      place=place_of(order["event"]), now_ms=now_ms(), can_send=can_send(order["event"]))
+    response.headers.update(PRIVATE)
+    return response
+
+
+# ---------------- Moving QR tickets and transfers (supabase/transfer.sql) ----------------
+
+def now_ms() -> int:
+    """Server clock for the moving QR: phones' clocks are often off by minutes."""
+    return int(datetime.now(timezone.utc).timestamp() * 1000)
+
+
+def place_of(event: dict) -> str:
+    return ", ".join(x for x in (event.get("venue"), event.get("city")) if x)
+
+
+def can_send(event: dict) -> bool:
+    """Tickets can be sent on until the event ends, unless it was cancelled."""
+    ends = fmt.parse_dt(event.get("ends_at")) or (fmt.parse_dt(event.get("starts_at")) + timedelta(hours=12))
+    return event.get("status") != "cancelled" and ends > datetime.now(timezone.utc)
+
+
+def ticket_page_url(ticket_id: str, token: str) -> str:
+    return f"{settings.app_url}/ticket/{quote(str(ticket_id))}?t={quote(str(token))}"
+
+
+@router.get("/ticket/{ticket_id}")
+async def ticket_page(request: Request, ticket_id: str, t: str = ""):
+    """A ticket someone received by transfer: its own private link."""
+    ticket = None
+    if UUID.match(ticket_id) and UUID.match(t or ""):
+        ticket = await db.rpc("get_ticket", {"p_ticket_id": ticket_id, "p_access_token": t})
+    if not ticket:
+        response = render(request, "error.html", 404, title="Ticket link not found",
+                          detail="This ticket link is wrong, or the ticket was sent on to someone else. "
+                                 "Ask the person who sent it to you for the latest link.")
+        response.headers.update(PRIVATE)
+        return response
+    response = render(request, "ticket.html", ticket=ticket, token=t, place=place_of(ticket["event"]),
+                      now_ms=now_ms(), can_send=can_send(ticket["event"]), ticket_url=ticket_page_url(ticket_id, t))
+    response.headers.update(PRIVATE)
+    return response
+
+
+SAFE_BACK = re.compile(r"^/(orders|ticket)/[0-9a-f-]{36}\?t=[0-9a-f-]{36}$", re.I)
+
+
+@router.post("/tickets/send")
+async def send_ticket(request: Request):
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    back = str(form.get("back", ""))
+    if not SAFE_BACK.match(back):
+        back = "/tickets"
+    name = " ".join(str(form.get("name", "")).split())[:120]
+    phone = fmt.normalize_phone(str(form.get("phone", "")))
+    try:
+        if not phone:
+            raise db.DBError("TRANSFER_PHONE")
+        new = await db.rpc("transfer_ticket", {"p_code": str(form.get("code", ""))[:20], "p_token": str(form.get("t", "")),
+                                               "p_name": name, "p_phone": phone})
+    except db.DBError as e:
+        response = render(request, "error.html", 400, title="Ticket not sent", detail=fmt.friendly_error(e.message),
+                          link_href=back, link_text="Back to my ticket")
+        response.headers.update(PRIVATE)
+        return response
+    link = ticket_page_url(new["id"], new["token"])
+    if form.get("self"):  # "Lock to me": go straight to the fresh link
+        return RedirectResponse(f"/ticket/{new['id']}?t={new['token']}", status_code=303, headers=PRIVATE)
+    ev = await db.rpc("get_ticket", {"p_ticket_id": new["id"], "p_access_token": new["token"]}) or {}
+    title = (ev.get("event") or {}).get("title", "the event")
+    sms_result = await sms.send_transfer_sms(phone, new.get("from_name") or "", title,
+                                            (ev.get("event") or {}).get("starts_at"), link)
+    response = render(request, "ticket_sent.html", to_name=name, phone=phone, phone_display="0" + phone[3:],
+                      link=link, event_title=title, back=back, sms=sms_result)
+    response.headers.update(PRIVATE)
+    return response
 
 
 @router.get("/api/orders/{order_id}")

@@ -162,6 +162,20 @@ textarea.input { resize: vertical; }
 .ticket .stub h3 { margin-top: 4px; font-size: 24px; }
 .ticket .qr { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; background: rgba(251,247,240,.6); }
 .ticket .qr img { width: 160px; height: 160px; }
+/* Moving QR (public/static/liveqr.js): the shrinking bar shows staff it's live, not a screenshot. */
+.live-qr { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.live-qr-img { width: 184px; height: 184px; background: #fff; border-radius: 8px; }
+.live-qr-img svg { width: 100%; height: 100%; display: block; }
+.live-qr-track { width: 184px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.live-qr-bar { height: 100%; width: 100%; background: linear-gradient(90deg, var(--flame), var(--sun), var(--leaf), var(--flame));
+  background-size: 300% 100%; animation: live-qr-shift 2.4s linear infinite; }
+@keyframes live-qr-shift { to { background-position: 300% 0; } }
+.live-qr-note { color: var(--ink-soft); }
+.live-qr-fallback, .print-only { display: none; text-align: center; max-width: 200px; }
+.live-qr:not(.live-qr-ready) .live-qr-img::after { content: "Loading live code…"; display: grid; place-items: center; height: 100%; font-size: 13px; color: var(--ink-soft); }
+.live-qr-failed .live-qr-img, .live-qr-failed .live-qr-track, .live-qr-failed .live-qr-note { display: none; }
+.live-qr-failed .live-qr-fallback { display: block; }
+.send-ticket summary { cursor: pointer; color: var(--flame-dark); font-weight: 600; }
 .summary dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 24px; margin: 12px 0 0; }
 .summary dt { color: var(--ink-soft); } .summary dd { margin: 0; }
 
@@ -202,9 +216,12 @@ details.tt-edit > summary::-webkit-details-marker { display: none; }
 .scan-ok { background: var(--leaf); color: #fff; }
 .scan-warn { background: var(--sun); }
 .scan-bad { background: var(--flame); color: #fff; }
+.scan-name { font-size: 30px; font-weight: 800; line-height: 1.15; margin-top: 8px; font-family: var(--display); }
+.scan-id { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: rgba(0,0,0,.18); font-weight: 600; }
 
 @media print {
-  .site-header, .site-footer, .no-print { display: none !important; }
+  .site-header, .site-footer, .no-print, .live-qr { display: none !important; }
+  .print-only { display: block; }
   body { background: #fff; }
 }
 

@@ -103,6 +103,13 @@ def slugify(value: str) -> str:
 
 
 _ERRORS = {
+    "TRANSFER_NAME": "Enter the full name of the person you're sending the ticket to.",
+    "TRANSFER_PHONE": "Enter a valid Kenyan phone number, like 0712 345 678.",
+    "TICKET_NOT_FOUND": "We couldn't find that ticket. Open your ticket page again and retry.",
+    "TICKET_ALREADY_SENT": "This ticket has already been sent to someone else.",
+    "TICKET_USED": "This ticket was already used at the entrance, so it can't be sent.",
+    "TRANSFER_CLOSED": "Tickets for this event can no longer be sent on.",
+    "TRANSFER_LIMIT": "This ticket has been sent on too many times. Contact the organizer for help.",
     "EVENT_NOT_ON_SALE": "Tickets for this event are not on sale.",
     "EVENT_OVER": "This event has already ended.",
     "NO_TICKETS_SELECTED": "Choose at least one ticket.",

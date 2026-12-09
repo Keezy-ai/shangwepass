@@ -110,10 +110,19 @@
     // answer after a dropped connection could be this same scan. Show it in amber, not green.
     const maybeOurs = r.result === "already_checked_in" && tries > 0;
     const titles = { ok: "✓ Welcome in", already_checked_in: "✗ USED: do not let in", not_found: "✗ Invalid ticket",
-                     wrong_event: "✗ Ticket for another event", error: "✗ Error" };
+                     wrong_event: "✗ Ticket for another event", transferred: "✗ Ticket was sent to someone else",
+                     old_qr: "✗ Old screenshot: do not let in", error: "✗ Error" };
+    const notes = {
+      transferred: "The buyer passed this ticket on, so this copy is cancelled. The new holder has a different QR code.",
+      old_qr: "This QR code is not live. Ask them to open their ticket page: the code there moves every 30 seconds.",
+    };
     const tone = r.result === "ok" ? "scan-ok" : maybeOurs ? "scan-warn" : "scan-bad";
     show(tone, maybeOurs ? "Check: already checked in" : (titles[r.result] || "✗ Error"),
-      (r.holder_name ? `<p style="font-size:18px;margin-top:4px">${esc(r.holder_name)} · ${esc(r.type)}</p>` : "") +
+      (r.holder_name ? `<p class="scan-name">${esc(r.holder_name)}</p><p style="font-size:18px">${esc(r.type)}</p>` :
+        r.type ? `<p style="font-size:18px;margin-top:4px">${esc(r.type)}</p>` : "") +
+      (r.result === "ok" && r.typed ? `<p class="scan-id">Typed code, not a live QR: check their ID says ${esc(r.holder_name)}.</p>` :
+        r.result === "ok" ? `<p class="small" style="margin-top:6px">Live QR. If anything looks wrong, ask for ID.</p>` : "") +
+      (notes[r.result] ? `<p class="small" style="margin-top:6px">${notes[r.result]}</p>` : "") +
       (r.checked_in_time ? `<p class="small">${r.result === "ok" ? "Checked in at" : "This ticket was already scanned at"} ${esc(r.checked_in_time)}</p>` : "") +
       (maybeOurs ? `<p class="small">The connection dropped during this scan, so this may be the same scan going through. Let in only if that time is just now and the holder's name matches.</p>` : "") +
       (r.code ? `<p class="mono small" style="opacity:.8;margin-top:4px">${esc(r.code)}</p>` : "") +
