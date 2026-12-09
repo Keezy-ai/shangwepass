@@ -27,6 +27,7 @@ img { max-width: 100%; display: block; }
 .grid { display: grid; gap: 20px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+[hidden] { display: none !important; }
 
 /* header / footer */
 .test-banner { background: var(--sun); color: var(--ink); text-align: center; font-size: 13px; font-weight: 600; padding: 6px 12px; }

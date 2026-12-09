@@ -5,17 +5,19 @@ import logging
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
+from xml.sax.saxutils import escape as xml_escape
 
 import qrcode
 import qrcode.image.svg
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from .. import db, fmt
 from ..config import settings
 from ..mpesa import MpesaError
 from ..payments import reconcile, request_payment
-from ..web import check_csrf, render
+from ..web import check_csrf, render, templates
 
 router = APIRouter()
 log = logging.getLogger("shangwepass")
@@ -104,6 +106,7 @@ async def load_event(slug: str, token: str | None = None) -> dict | None:
         t["sales_over"] = bool(t["sales_end_at"]) and fmt.parse_dt(t["sales_end_at"]) < now
         t["max_pick"] = max(0, min(t["left"], t["max_per_order"]))
     ev["ticket_types"].sort(key=lambda t: (t["sort_order"], t["price_kes"]))
+    ev["public"] = ev["status"] != "draft" and ev["review_status"] == "approved"  # else an organizer preview
     return summarize(ev)
 
 
@@ -112,7 +115,10 @@ async def event_page(request: Request, slug: str):
     ev = await load_event(slug, request.cookies.get("sp_access"))
     if not ev:
         raise HTTPException(404)
-    return render(request, "event.html", ev=ev, form={}, picked={})
+    response = render(request, "event.html", ev=ev, form={}, picked={}, page_url=event_url(slug))
+    if not ev["public"]:  # organizer preview: keep it out of caches and search results
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @router.post("/e/{slug}/checkout")
@@ -132,7 +138,8 @@ async def checkout(request: Request, slug: str):
     values = {k: str(form.get(k, "")).strip() for k in ("name", "email", "phone")}
 
     def fail(message: str):
-        return render(request, "event.html", status_code=400, ev=ev, form=values, picked=picked, error=message)
+        return render(request, "event.html", status_code=400, ev=ev, form=values, picked=picked, error=message,
+                      page_url=event_url(slug))
 
     if not picked:
         return fail("Choose at least one ticket.")
@@ -226,6 +233,65 @@ async def privacy(request: Request):
 @router.get("/contact")
 async def contact(request: Request):
     return render(request, "contact.html")
+
+
+# ---------------- Search engines and the installable app ----------------
+
+@router.get("/robots.txt")
+async def robots_txt():
+    lines = ["User-agent: *", "Disallow: /dashboard", "Disallow: /admin", "Disallow: /orders", "Disallow: /api",
+             "Disallow: /tickets", "Disallow: /login", "Disallow: /auth", "", f"Sitemap: {settings.app_url}/sitemap.xml"]
+    return PlainTextResponse("\n".join(lines) + "\n")
+
+
+@router.get("/sitemap.xml")
+async def sitemap_xml():
+    """Home, the information pages and every published, approved event that hasn't ended."""
+    events, _ = await db.select("events", {
+        "select": "slug,updated_at", "status": "eq.published", "review_status": "eq.approved",
+        "starts_at": f"gte.{date_window('')[0].isoformat()}", "order": "starts_at", "limit": "5000"})
+    urls = [f"<url><loc>{xml_escape(settings.app_url)}/</loc></url>"]
+    urls += [f"<url><loc>{xml_escape(settings.app_url)}/{p}</loc></url>" for p in ("contact", "terms", "privacy")]
+    for e in events:
+        lastmod = f"<lastmod>{xml_escape(e['updated_at'][:10])}</lastmod>" if e.get("updated_at") else ""
+        urls.append(f"<url><loc>{xml_escape(event_url(e['slug']))}</loc>{lastmod}</url>")
+    body = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            + "\n".join(urls) + "\n</urlset>\n")
+    return Response(body, media_type="application/xml")
+
+
+def event_url(slug: str) -> str:
+    return f"{settings.app_url}/e/{quote(slug)}"
+
+
+@router.get("/manifest.webmanifest")
+async def manifest():
+    return JSONResponse({
+        "name": "ShangwePass", "short_name": "ShangwePass",
+        "description": "Event tickets with M-Pesa, and a ticket scanner for organizers.",
+        "start_url": "/dashboard", "scope": "/", "display": "standalone",
+        "theme_color": "#f2542d", "background_color": "#fbf7f0",
+        "icons": [
+            {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "/static/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+            {"src": "/static/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+        ],
+    }, media_type="application/manifest+json")
+
+
+@router.get("/sw.js")
+async def service_worker():
+    js = templates.get_template("sw.js").render(version=templates.env.globals["asset_v"])
+    # no-cache: browsers check for a new worker on every visit, so updates reach phones quickly.
+    return Response(js, media_type="application/javascript",
+                    headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
+
+
+@router.get("/offline")
+async def offline(request: Request):
+    """Shown by the service worker when a page can't load."""
+    return render(request, "offline.html")
 
 
 @router.get("/orders/{order_id}")

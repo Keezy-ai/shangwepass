@@ -1,7 +1,22 @@
 {% extends "base.html" %}
 {% from "_macros.html" import cover %}
 {% block title %}{{ ev.title }} · ShangwePass{% endblock %}
-{% block description %}{{ ev.description[:160] }}{% endblock %}
+{% block description %}{{ (ev.description or "")[:160] }}{% endblock %}
+{% block head %}
+  {% set place = [ev.venue, ev.city]|select|join(", ") %}
+  {% set summary = ev.starts_at|event_date ~ (" · " ~ place if place else "") ~ ". " ~ ((ev.description or "Get your tickets with M-Pesa on ShangwePass.")|truncate(160)) %}
+  {% if ev.public %}<link rel="canonical" href="{{ page_url }}">{% else %}<meta name="robots" content="noindex">{% endif %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ShangwePass">
+  <meta property="og:title" content="{{ ev.title }}">
+  <meta property="og:description" content="{{ summary }}">
+  <meta property="og:url" content="{{ page_url }}">
+  {% if ev.cover_url %}<meta property="og:image" content="{{ ev.cover_url }}">{% endif %}
+  <meta name="twitter:card" content="{{ 'summary_large_image' if ev.cover_url else 'summary' }}">
+  <meta name="twitter:title" content="{{ ev.title }}">
+  <meta name="twitter:description" content="{{ summary }}">
+  {% if ev.cover_url %}<meta name="twitter:image" content="{{ ev.cover_url }}">{% endif %}
+{% endblock %}
 {% block content %}
 {% set place = [ev.venue, ev.city]|select|join(", ") %}
 <div class="wrap" style="padding-top:32px;padding-bottom:48px">
@@ -21,6 +36,13 @@
         {% if ev.ends_at %}<div class="card fact"><p class="k">Ends</p><p class="v">{{ ev.ends_at|event_date }}</p></div>{% endif %}
         {% if place %}<div class="card fact"><p class="k">Venue</p><p class="v">{{ place }}</p></div>{% endif %}
       </div>
+      {% if ev.public %}
+      <div class="row" style="margin-top:20px;gap:8px">
+        <a class="btn btn-ghost btn-sm" href="https://wa.me/?text={{ (ev.title ~ ': ' ~ page_url)|urlencode }}" target="_blank" rel="noopener">Share on WhatsApp</a>
+        <button type="button" class="btn btn-ghost btn-sm" id="copy-link" data-url="{{ page_url }}">Copy link</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="native-share" hidden>Share…</button>
+      </div>
+      {% endif %}
       {% if ev.description %}<div class="description">{{ ev.description }}</div>{% endif %}
     </div>
 
@@ -86,6 +108,26 @@
 {% endblock %}
 {% block scripts %}
 <script>
+(() => {
+  const copy = document.getElementById("copy-link"), share = document.getElementById("native-share");
+  if (!copy) return;
+  const url = copy.dataset.url, title = {{ ev.title|tojson }};
+  const done = () => { copy.textContent = "Link copied"; setTimeout(() => copy.textContent = "Copy link", 2000); };
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(url); return done(); } catch {}
+    const t = document.createElement("textarea");  // older phones without the Clipboard API
+    t.value = url; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.appendChild(t); t.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    t.remove();
+    if (ok) done(); else prompt("Copy this link:", url);
+  });
+  if (navigator.share) {
+    share.hidden = false;
+    share.addEventListener("click", () => navigator.share({ title, url }).catch(() => {}));
+  }
+})();
 (() => {
   const form = document.getElementById("checkout");
   if (!form) return;
