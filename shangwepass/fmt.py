@@ -102,6 +102,15 @@ _ERRORS = {
     "NO_SUCH_ORGANIZER": "That organizer doesn't exist.",
     "NOT_ADMIN": "Only ShangwePass admins can do that.",
     "TOO_MANY_ATTEMPTS": "Too many orders from your connection. Wait 10 minutes and try again.",
+    "NOT_SIGNED_IN": "Your session expired. Sign in again and try once more.",
+    "BAD_LEGAL_NAME": "Enter your full legal name as it appears on your ID or passport.",
+    "BAD_ID_NUMBER": "Enter your national ID or passport number: 6 to 12 letters and numbers.",
+    "BAD_VERIFICATION_PHONE": "Enter a Kenyan mobile number like 0712 345 678.",
+    "ORGANIZER_NOT_VERIFIED": "This organizer isn't verified yet. Verify their identity under Verify before recording a payout.",
+    "BAD_DECISION": "Choose Approve or Reject.",
+    "VERIFICATION_NOTE_REQUIRED": "Add a note telling the organizer why their details were rejected.",
+    "NO_SUCH_VERIFICATION": "That organizer hasn't sent their verification details.",
+    "VERIFICATION_CHANGED": "The organizer changed their details while you were reviewing. Check the new details and try again.",
 }
 
 

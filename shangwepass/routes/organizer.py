@@ -2,6 +2,7 @@
 import csv
 import io
 import random
+import re
 import string
 from urllib.parse import quote
 
@@ -112,8 +113,9 @@ async def dashboard(request: Request):
         e["sold"], e["revenue"], e["orders"] = s.get("tickets", 0), s.get("revenue", 0), s.get("orders", 0)
     is_admin = await db.rpc("is_platform_admin", {}, token)
     staff_events = await db.rpc("my_staff_events", {}, token)
+    verification = await db.rpc("my_verification", {}, token) if events else None
     return render(request, "dashboard/index.html", events=events, totals=sales["totals"], is_admin=is_admin,
-                  staff_events=staff_events)
+                  staff_events=staff_events, verification=verification)
 
 
 def event_fields(form) -> tuple[dict | None, str | None]:
@@ -342,12 +344,48 @@ async def check_in(request: Request, event_id: str):
 async def payouts_page(request: Request, status_code: int = 200, **extra):
     _, token = require_user(request)
     earnings = await db.rpc("my_earnings", {}, token)
-    return render(request, "dashboard/payouts.html", status_code, m=earnings, **extra)
+    verification = await db.rpc("my_verification", {}, token)
+    return render(request, "dashboard/payouts.html", status_code, m=earnings, v=verification, **extra)
 
 
 @router.get("/dashboard/payouts")
-async def payouts(request: Request, saved: str = ""):
-    return await payouts_page(request, saved=saved == "1")
+async def payouts(request: Request, saved: str = "", verify: str = ""):
+    return await payouts_page(request, saved=saved == "1",
+                              vsaved=verify if verify in ("pending", "verified") else "")
+
+
+ID_NUMBER = re.compile(r"[A-Z0-9]{6,12}")
+
+
+@router.post("/dashboard/verification")
+async def submit_verification(request: Request):
+    """Organizer identity check. The ID number is sensitive: never log it."""
+    _, token = require_user(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    legal_name = " ".join(str(form.get("legal_name", "")).split())[:120]
+    id_number = re.sub(r"[\s-]", "", str(form.get("id_number", ""))).upper()[:20]
+    raw_phone = str(form.get("phone", "")).strip()[:30]
+    org_name = " ".join(str(form.get("org_name", "")).split())[:120]
+    typed = {"legal_name": legal_name, "id_number": id_number, "phone": raw_phone, "org_name": org_name}
+
+    def fail(code: str):
+        return payouts_page(request, 400, verror=fmt.friendly_error(code), vtyped=typed)
+
+    if len(legal_name) < 3:
+        return await fail("BAD_LEGAL_NAME")
+    if not ID_NUMBER.fullmatch(id_number):
+        return await fail("BAD_ID_NUMBER")
+    phone = fmt.normalize_phone(raw_phone)
+    if phone is None:
+        return await fail("BAD_VERIFICATION_PHONE")
+    try:
+        status = await db.rpc("submit_verification", {"p_legal_name": legal_name, "p_id_number": id_number,
+                                                      "p_phone": phone, "p_org_name": org_name or None}, token)
+    except db.DBError as e:
+        return await fail(e.message)
+    return RedirectResponse(f"/dashboard/payouts?verify={'verified' if status == 'verified' else 'pending'}#verify",
+                            status_code=303)
 
 
 @router.post("/dashboard/payouts/details")

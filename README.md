@@ -32,6 +32,7 @@ button, so you can test everything before you have M-Pesa keys.
 | `supabase/sales.sql` | Organizer sales numbers (paid tickets and money, today and this week) |
 | `supabase/approval.sql` | Event approval: new events go on sale only after an admin approves them |
 | `supabase/admin.sql` | Platform admin page (`/admin`): who is an admin, and the admin-only functions |
+| `supabase/verification.sql` | Organizer identity check (name, ID/passport, phone): payouts only go to verified organizers. Run after `payouts.sql` |
 
 The money logic lives in the database (`supabase/schema.sql`). Ticket prices are always read from the
 database, stock is reserved so tickets can't be oversold, unpaid orders release their seats after

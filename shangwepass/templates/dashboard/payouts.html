@@ -17,6 +17,13 @@
 {% if m.due_now > 0 and not (m.details and m.details.mpesa_phone) and not (m.details and m.details.notes) %}
 <div class="alert alert-warn" style="margin-top:16px">Add your payout details below so we know where to send your {{ m.due_now|money }}.</div>
 {% endif %}
+{% if not v or v.status != "verified" %}
+<div class="alert alert-warn" style="margin-top:16px">
+  {% if v and v.status == "pending" %}We're checking your identity. Payouts start once you're verified.
+  {% elif v and v.status == "rejected" %}We couldn't verify your identity. <a href="#verify">Fix your details</a> so we can pay you.
+  {% else %}<a href="#verify">Verify your identity</a> so we can pay you.{% endif %}
+</div>
+{% endif %}
 
 <h2 style="font-size:20px;margin-top:32px">By event</h2>
 <div class="card table-wrap" style="margin-top:12px">
@@ -55,6 +62,35 @@
     </tbody>
   </table>
 </div>
+
+{% set vt = vtyped or v or {} %}
+{% set vstatus = v.status if v else "none" %}
+<section id="verify" class="card card-pad" style="margin-top:32px;max-width:560px">
+  <div class="row between">
+    <h2 style="font-size:20px">Verify your identity</h2>
+    {% if vstatus == "verified" %}<span class="pill pill-published">Verified</span>
+    {% elif vstatus == "pending" %}<span class="pill pill-pending">Pending review</span>
+    {% elif vstatus == "rejected" %}<span class="pill pill-needs_refund">Rejected</span>
+    {% else %}<span class="pill pill-cancelled">Not submitted</span>{% endif %}
+  </div>
+  <p class="muted small">We verify organizers before paying out, to protect buyers. Use the name and number on your national ID or passport. Only ShangwePass admins can see these details.</p>
+  {% if vstatus == "rejected" and v.admin_note %}<p class="alert alert-error" style="margin-top:12px"><strong>Why we couldn't verify you:</strong> {{ v.admin_note }}</p>{% endif %}
+  {% if vsaved == "pending" %}<p class="alert alert-ok" style="margin-top:12px">Thanks. We'll review your details soon.</p>
+  {% elif vsaved == "verified" %}<p class="alert alert-ok" style="margin-top:12px">Nothing changed: you're already verified.</p>{% endif %}
+  {% if vstatus == "verified" %}<p class="small" style="margin-top:12px">You're verified. Changing any of these details sends them back for review, and payouts pause until we've checked them again.</p>{% endif %}
+  {% if verror %}<p class="alert alert-error" role="alert" style="margin-top:12px">{{ verror }}</p>{% endif %}
+  <form method="post" action="/dashboard/verification" class="form-grid" style="margin-top:16px" autocomplete="off">{{ csrf_field() }}
+    <div><label for="legal_name">Full legal name</label>
+      <input class="input" id="legal_name" name="legal_name" required minlength="3" maxlength="120" placeholder="As on your ID or passport" value="{{ vt.legal_name or '' }}"></div>
+    <div><label for="id_number">National ID or passport number</label>
+      <input class="input" id="id_number" name="id_number" required maxlength="20" pattern="[A-Za-z0-9 \-]{6,20}" placeholder="e.g. 12345678 or AK1234567" value="{{ vt.id_number or '' }}"></div>
+    <div><label for="phone">Phone number</label>
+      <input class="input" id="phone" name="phone" required inputmode="tel" placeholder="0712 345 678" value="{{ vt.phone or (m.details.mpesa_phone if m.details else '') or '' }}"></div>
+    <div><label for="org_name">Organization or business name (optional)</label>
+      <input class="input" id="org_name" name="org_name" maxlength="120" value="{{ vt.org_name or '' }}"></div>
+    <div><button class="btn btn-primary">{{ "Send for review" if vstatus in ("none", "rejected") else "Update details" }}</button></div>
+  </form>
+</section>
 
 {% set dt = typed or m.details or {} %}
 <section id="details" class="card card-pad" style="margin-top:32px;max-width:560px">

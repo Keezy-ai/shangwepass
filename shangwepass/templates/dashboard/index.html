@@ -9,6 +9,15 @@
     <a href="/dashboard/events/new" class="btn btn-primary">+ New event</a>
   </div>
 </div>
+{% if events and (not verification or verification.status != "verified") %}
+<div class="alert alert-warn" style="margin-top:16px">
+  {% if verification and verification.status == "pending" %}<strong>Your identity check is pending review.</strong> We'll pay out your ticket money once you're verified.
+  {% elif verification and verification.status == "rejected" %}<strong>We couldn't verify your identity.</strong> Update your details so we can pay out your ticket money.
+  <a href="/dashboard/payouts#verify" class="btn btn-ghost btn-sm" style="margin-left:8px">Fix details</a>
+  {% else %}<strong>Verify your identity to get paid.</strong> We verify organizers before paying out, to protect buyers.
+  <a href="/dashboard/payouts#verify" class="btn btn-ghost btn-sm" style="margin-left:8px">Verify now</a>{% endif %}
+</div>
+{% endif %}
 {% if staff_events %}
 <section style="margin-top:24px">
   <h2 style="font-size:20px">Events you scan for</h2>
