@@ -58,7 +58,11 @@
       <h1 style="margin-top:8px;font-size:40px">You're going, {{ order.buyer_name.split(" ")[0] }}!</h1>
       <p class="muted" style="margin-top:8px">Show these QR codes at the entrance. Bookmark this page or screenshot your tickets.</p>
       {% if order.sms_sent_at %}<p class="muted small" style="margin-top:8px">We've also sent your ticket link by SMS to {{ "0" ~ order.buyer_phone[4:] }}.</p>{% endif %}
-      <button class="btn btn-ghost no-print" style="margin-top:16px" onclick="window.print()">Print / save as PDF</button>
+      <div class="no-print" style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+        <a class="btn btn-wa" href="https://wa.me/?text={{ ('My ShangwePass tickets for ' ~ order.event.title ~ ' (' ~ (order.event.starts_at|event_date) ~ '): ' ~ ticket_url)|urlencode }}" target="_blank" rel="noopener">Send to my WhatsApp</a>
+        <button class="btn btn-ghost" onclick="window.print()">Print / save as PDF</button>
+      </div>
+      <p class="muted small no-print" style="margin-top:8px">On WhatsApp, pick "Message yourself" (your own number) to keep your tickets in your chats.</p>
       <p class="muted small no-print" style="margin-top:12px">Lost this page? Get it back any time at <a href="/tickets">Find my tickets</a> with your phone number and M-Pesa code. Each QR code works once: don't share it.</p>
     </div>
     <div class="stack" style="margin-top:32px">

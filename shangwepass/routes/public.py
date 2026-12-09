@@ -361,7 +361,8 @@ async def order_page(request: Request, order_id: str, t: str = "", msg: str = ""
         ticket["qr"] = qr_svg(ticket["code"])
     messages = {"resent": "We sent a new M-Pesa prompt to your phone.",
                 "resend_failed": "We couldn't reach M-Pesa. Wait a moment and try again."}
-    return render(request, "order.html", order=order, token=t, message=messages.get(msg),
+    ticket_url = f"{settings.app_url}/orders/{quote(str(order['id']))}?t={quote(str(t))}"
+    return render(request, "order.html", order=order, token=t, message=messages.get(msg), ticket_url=ticket_url,
                   place=", ".join(x for x in (order["event"]["venue"], order["event"]["city"]) if x))
 
 

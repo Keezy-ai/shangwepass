@@ -65,6 +65,8 @@ img { max-width: 100%; display: block; }
 .btn-dark:hover:not(:disabled) { background: var(--ink-soft); }
 .btn-ghost { background: var(--paper); border-color: var(--line); color: var(--ink); }
 .btn-ghost:hover:not(:disabled) { border-color: var(--ink); }
+.btn-wa { background: #075e54; color: #fff; }
+.btn-wa:hover { background: #054c44; }
 .btn-light { border-color: rgba(255,255,255,.3); color: #fff; }
 .btn-light:hover { background: rgba(255,255,255,.1); }
 .btn-danger { color: var(--flame-dark); }
