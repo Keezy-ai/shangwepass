@@ -28,6 +28,7 @@
       {{ errors(error, message) }}
       {% if mode == "in" %}<p class="small" style="margin-top:-4px"><a href="/forgot">Forgot password?</a></p>{% endif %}
       <button class="btn btn-dark btn-block">{{ "Sign in" if mode == "in" else "Create organizer account" }}</button>
+      {% if mode == "up" %}<p class="small muted" style="margin:0">Before your first payout you'll confirm your identity (national ID or passport) on the Payouts page. Ticket money is paid to you after the event, less ShangwePass's {{ support.commission }}% fee.</p>{% endif %}
     </form>
   </div>
 </div>
