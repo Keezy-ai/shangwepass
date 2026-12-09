@@ -42,7 +42,8 @@
         {{ {"mock": "Test mode: no real payments", "sandbox": "Safaricom sandbox", "production": "Live payments"}[setup.mode] }}</span>
     </summary>
     <div class="small" style="margin-top:12px">
-      <p class="muted">Paying to: {{ "Till " ~ (setup.party_b or "not set") ~ " (Buy Goods, store " ~ setup.shortcode ~ ")" if setup.till else "Paybill " ~ setup.shortcode }}</p>
+      <p class="muted">When live, money goes to: {{ "Till " ~ (setup.party_b or "not set") ~ " (Buy Goods, store " ~ setup.shortcode ~ ")" if setup.till else "Paybill " ~ setup.shortcode }}</p>
+      {% if setup.mode != "production" %}<p class="muted">Right now the site is in {{ "sandbox" if setup.mode == "sandbox" else "test" }} mode, so no real money moves{% if setup.mode == "sandbox" %} (payments go to Safaricom's test paybill 174379){% endif %}.</p>{% endif %}
       <ul class="checklist" style="margin-top:8px">
         {% for label, ok in setup.checks %}<li>{{ "✓" if ok else "✗" }} {{ label }}{% if not ok %} <strong style="color:var(--flame-dark)">missing</strong>{% endif %}</li>{% endfor %}
       </ul>

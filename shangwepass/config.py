@@ -32,6 +32,22 @@ class Settings:
     def mode(self) -> str:
         return self.payments_mode if self.payments_mode in ("sandbox", "production") else "mock"
 
+    # Safaricom's sandbox only accepts its test paybill, so the real till/store numbers
+    # are used only when PAYMENTS_MODE=production.
+    SANDBOX_SHORTCODE = "174379"
+
+    @property
+    def stk_shortcode(self) -> str:
+        return self.mpesa_shortcode if self.mode == "production" else self.SANDBOX_SHORTCODE
+
+    @property
+    def stk_party_b(self) -> str:
+        return (self.mpesa_party_b or self.mpesa_shortcode) if self.mode == "production" else self.SANDBOX_SHORTCODE
+
+    @property
+    def stk_transaction_type(self) -> str:
+        return self.mpesa_transaction_type if self.mode == "production" else "CustomerPayBillOnline"
+
     @property
     def secure_cookies(self) -> bool:
         return self.app_url.startswith("https://")

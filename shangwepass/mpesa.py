@@ -29,7 +29,7 @@ def _timestamp() -> str:
 
 
 def _password(ts: str) -> str:
-    raw = _require("MPESA_SHORTCODE", settings.mpesa_shortcode) + _require("MPESA_PASSKEY", settings.mpesa_passkey) + ts
+    raw = _require("MPESA_SHORTCODE", settings.stk_shortcode) + _require("MPESA_PASSKEY", settings.mpesa_passkey) + ts
     return base64.b64encode(raw.encode()).decode()
 
 
@@ -66,13 +66,13 @@ async def stk_push(phone: str, amount: int, reference: str, description: str) ->
             f"{_base()}/mpesa/stkpush/v1/processrequest",
             headers={"Authorization": f"Bearer {await _access_token(client)}"},
             json={
-                "BusinessShortCode": settings.mpesa_shortcode,
+                "BusinessShortCode": settings.stk_shortcode,
                 "Password": _password(ts),
                 "Timestamp": ts,
-                "TransactionType": settings.mpesa_transaction_type,
+                "TransactionType": settings.stk_transaction_type,
                 "Amount": int(amount),
                 "PartyA": phone,
-                "PartyB": settings.mpesa_party_b or settings.mpesa_shortcode,
+                "PartyB": settings.stk_party_b,
                 "PhoneNumber": phone,
                 "CallBackURL": callback_url(),
                 "AccountReference": reference[:12],
@@ -95,7 +95,7 @@ async def stk_query(checkout_request_id: str) -> tuple[str, str | None]:
         res = await client.post(
             f"{_base()}/mpesa/stkpushquery/v1/query",
             headers={"Authorization": f"Bearer {await _access_token(client)}"},
-            json={"BusinessShortCode": settings.mpesa_shortcode, "Password": _password(ts),
+            json={"BusinessShortCode": settings.stk_shortcode, "Password": _password(ts),
                   "Timestamp": ts, "CheckoutRequestID": checkout_request_id},
         )
     try:
