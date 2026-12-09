@@ -4,7 +4,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-from . import db, mpesa
+from . import db, mpesa, sms
 from .config import settings
 from .fmt import parse_dt
 
@@ -35,6 +35,18 @@ async def request_payment(order_id: str) -> str:
     return checkout_id
 
 
+async def mark_paid(checkout_request_id: str, receipt: str | None, amount: int) -> dict:
+    """Records a confirmed M-Pesa payment, then texts the buyer their tickets.
+    The SMS is sent only after the paid state is saved, at most once per order (the database
+    claims it), and a failed or slow SMS never makes this fail."""
+    result = await db.rpc("mark_order_paid", {"p_checkout_request_id": checkout_request_id,
+                                               "p_receipt": receipt, "p_amount": amount}, admin=True)
+    # already_paid too: if an earlier confirmation stopped before texting, this one finishes the job
+    if result and result.get("result") in ("paid", "already_paid"):
+        await sms.send_ticket_sms(result.get("order_id"))
+    return result
+
+
 async def reconcile(order_id: str) -> None:
     """If Safaricom's callback is late or lost, ask for the result directly. Safe to repeat."""
     if settings.mode == "mock":
@@ -52,8 +64,7 @@ async def reconcile(order_id: str) -> None:
         log.warning("STK query failed for %s: %s", order_id, e)
         return
     if state == "paid":
-        await db.rpc("mark_order_paid", {"p_checkout_request_id": o["mpesa_checkout_request_id"],
-                                         "p_receipt": None, "p_amount": o["total_kes"]}, admin=True)
+        await mark_paid(o["mpesa_checkout_request_id"], None, o["total_kes"])
     elif state == "failed":
         await db.rpc("mark_order_failed", {"p_checkout_request_id": o["mpesa_checkout_request_id"],
                                            "p_reason": reason or "Payment was not completed"}, admin=True)
