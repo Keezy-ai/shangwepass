@@ -126,6 +126,17 @@ async def sign_up(email: str, password: str, redirect_to: str) -> dict:
     return res.json()
 
 
+async def send_password_reset(email: str, redirect_to: str) -> None:
+    res = await client().post("/auth/v1/recover", params={"redirect_to": redirect_to},
+                              json={"email": email}, headers=_headers())
+    _raise(res)
+
+
+async def set_password(access_token: str, password: str) -> None:
+    res = await client().put("/auth/v1/user", json={"password": password}, headers=_headers(access_token))
+    _raise(res)
+
+
 async def refresh(refresh_token: str) -> dict:
     res = await client().post("/auth/v1/token", params={"grant_type": "refresh_token"},
                               json={"refresh_token": refresh_token}, headers=_headers())

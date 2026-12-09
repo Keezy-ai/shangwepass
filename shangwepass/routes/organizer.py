@@ -97,6 +97,58 @@ async def auth_session(request: Request):
     return res
 
 
+# ---------------- Forgotten password ----------------
+
+@router.get("/forgot")
+async def forgot_page(request: Request):
+    return render(request, "forgot.html")
+
+
+@router.post("/forgot")
+async def forgot(request: Request):
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    email = str(form.get("email", "")).strip()[:200]
+    if "@" not in email:
+        return render(request, "forgot.html", 400, email=email, error="Enter the email you signed up with.")
+    try:
+        await db.send_password_reset(email, f"{settings.app_url}/auth/callback")
+    except db.DBError as e:
+        if "rate" in e.message.lower() or e.status == 429:
+            return render(request, "forgot.html", 429, email=email,
+                          error="A reset email was sent recently. Wait a minute, then try again.")
+        # Don't reveal whether an account exists.
+    return render(request, "forgot.html", sent=True, email=email)
+
+
+@router.get("/dashboard/password")
+async def new_password_page(request: Request):
+    require_user(request)
+    return render(request, "new_password.html")
+
+
+@router.post("/dashboard/password")
+async def new_password(request: Request):
+    _, token = require_user(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    pw, pw2 = str(form.get("password", "")), str(form.get("password2", ""))
+    if len(pw) < 8:
+        return render(request, "new_password.html", 400, error="Use at least 8 characters.")
+    if pw != pw2:
+        return render(request, "new_password.html", 400, error="The two passwords don't match.")
+    try:
+        await db.set_password(token, pw)
+    except db.DBError as e:
+        msg = e.message.lower()
+        error = ("That password is too weak or has appeared in a data leak. Choose a different one."
+                 if "weak" in msg or "pwned" in msg or "leak" in msg
+                 else "Use a password different from your old one." if "different" in msg
+                 else "Couldn't change the password. Try again.")
+        return render(request, "new_password.html", 400, error=error)
+    return RedirectResponse("/dashboard?pw=changed", status_code=303)
+
+
 # ---------------- Dashboard ----------------
 
 @router.get("/dashboard")

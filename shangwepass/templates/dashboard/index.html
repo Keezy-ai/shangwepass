@@ -1,6 +1,7 @@
 {% extends "dashboard/_layout.html" %}
 {% block title %}Your events · ShangwePass{% endblock %}
 {% block dash %}
+{% if request.query_params.get("pw") == "changed" %}<p class="alert alert-ok" style="margin-bottom:16px">Password changed. Use your new password next time you sign in.</p>{% endif %}
 <div class="row between">
   <h1 style="font-size:32px">Your events</h1>
   <div class="row">

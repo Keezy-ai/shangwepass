@@ -15,7 +15,7 @@
     method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": "{{ csrf }}" },
     body: JSON.stringify({ access_token: p.get("access_token"), refresh_token: p.get("refresh_token"), expires_in: p.get("expires_in") }),
   });
-  if (res.ok) location.replace("/dashboard"); else msg.textContent = "This link is invalid or has expired. Try signing in.";
+  if (res.ok) location.replace(p.get("type") === "recovery" ? "/dashboard/password" : "/dashboard"); else msg.textContent = "This link is invalid or has expired. Try signing in.";
 })();
 </script>
 {% endblock %}

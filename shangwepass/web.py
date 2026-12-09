@@ -90,7 +90,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
         response.headers.setdefault("Referrer-Policy", "same-origin")
         response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
         # Signed-in and order pages carry personal data and CSRF tokens: never store them in any cache.
-        if needs_user or request.url.path.startswith(("/orders", "/tickets")):
+        if needs_user or request.url.path.startswith(("/orders", "/tickets", "/forgot")):
             response.headers.setdefault("Cache-Control", "no-store")
         if CSRF not in request.cookies:
             response.set_cookie(CSRF, request.state.csrf, httponly=True, samesite="lax",

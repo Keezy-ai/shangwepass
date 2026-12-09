@@ -26,6 +26,7 @@
       <div><label for="email">Email</label><input class="input" id="email" name="email" type="email" required autocomplete="email" value="{{ email or '' }}"></div>
       <div><label for="password">Password</label><input class="input" id="password" name="password" type="password" required {% if mode == "up" %}minlength="8" autocomplete="new-password"{% else %}autocomplete="current-password"{% endif %}></div>
       {{ errors(error, message) }}
+      {% if mode == "in" %}<p class="small" style="margin-top:-4px"><a href="/forgot">Forgot password?</a></p>{% endif %}
       <button class="btn btn-dark btn-block">{{ "Sign in" if mode == "in" else "Create organizer account" }}</button>
     </form>
   </div>
