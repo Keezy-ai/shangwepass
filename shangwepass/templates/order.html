@@ -86,6 +86,10 @@
     <dl>
       <dt>Event</dt><dd><a href="/e/{{ order.event.slug }}">{{ order.event.title }}</a></dd>
       {% for i in order["items"] %}<dt>{{ i.quantity }} × {{ i.name }}</dt><dd>{{ (i.quantity * i.unit_price_kes)|kes }}</dd>{% endfor %}
+      {% if order.discount_kes %}
+      <dt>Subtotal</dt><dd>{{ (order.total_kes + order.discount_kes)|money }}</dd>
+      <dt>Discount{% if order.promo_code %} ({{ order.promo_code }}){% endif %}</dt><dd>−{{ order.discount_kes|money }}</dd>
+      {% endif %}
       <dt style="color:var(--ink);font-weight:600">Total</dt><dd style="font-weight:600">{{ order.total_kes|money }}</dd>
       {% if order.mpesa_receipt %}<dt>M-Pesa receipt</dt><dd>{{ order.mpesa_receipt }}</dd>{% endif %}
       <dt>Order</dt><dd class="mono">{{ order.id[:8]|upper }}</dd>

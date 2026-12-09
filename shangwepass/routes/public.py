@@ -22,6 +22,7 @@ from ..web import check_csrf, render, templates
 router = APIRouter()
 log = logging.getLogger("shangwepass")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+PROMO_CODE = re.compile(r"[A-Z0-9]{2,20}")
 
 EVENT_FIELDS = ("id,slug,title,description,venue,city,starts_at,ends_at,cover_url,status,review_status,"
                 "ticket_types(id,name,description,price_kes,quantity,sold,max_per_order,sales_end_at,sort_order)")
@@ -136,6 +137,7 @@ async def checkout(request: Request, slug: str):
         if q > 0:
             picked[t["id"]] = q
     values = {k: str(form.get(k, "")).strip() for k in ("name", "email", "phone")}
+    values["promo"] = str(form.get("promo", "")).strip().upper()[:40]
 
     def fail(message: str):
         return render(request, "event.html", status_code=400, ev=ev, form=values, picked=picked, error=message,
@@ -146,20 +148,27 @@ async def checkout(request: Request, slug: str):
     phone = fmt.normalize_phone(values["phone"])
     if not phone:
         return fail("Enter a Safaricom number like 0712 345 678.")
+    if values["promo"] and not PROMO_CODE.fullmatch(values["promo"]):
+        return fail(fmt.friendly_error("PROMO_INVALID"))
+    args = {
+        "p_client_ip": client_ip(request),
+        "p_event_id": ev["id"],
+        "p_items": [{"ticket_type_id": k, "quantity": v} for k, v in picked.items()],
+        "p_buyer_name": values["name"][:120],
+        "p_buyer_email": values["email"][:200],
+        "p_buyer_phone": phone,
+    }
+    if values["promo"]:  # only sent when given, so checkout without a code works with or without promo.sql
+        args["p_promo_code"] = values["promo"]
     try:
-        order = await db.rpc("create_order_limited", {
-            "p_client_ip": client_ip(request),
-            "p_event_id": ev["id"],
-            "p_items": [{"ticket_type_id": k, "quantity": v} for k, v in picked.items()],
-            "p_buyer_name": values["name"][:120],
-            "p_buyer_email": values["email"][:200],
-            "p_buyer_phone": phone,
-        }, admin=True)
+        order = await db.rpc("create_order_limited", args, admin=True)
     except db.DBError as e:
         if e.status >= 500 and not e.code:
             log.error("Checkout unavailable: %s", e.message)
             return fail("Ticket sales are temporarily unavailable. Please try again shortly.")
         return fail(fmt.friendly_error(e.message))
+    if order.get("error"):  # wrong promo code: returned, not raised, so the attempt counts toward the limit
+        return fail(fmt.friendly_error(order["error"]))
 
     if order["status"] == "paid":  # free tickets: paid straight away
         await sms.send_ticket_sms(order["order_id"])

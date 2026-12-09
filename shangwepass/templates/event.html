@@ -92,6 +92,11 @@
             <input class="input" id="phone" name="phone" type="tel" inputmode="tel" required placeholder="0712 345 678" autocomplete="tel" value="{{ form.phone or '' }}">
             <p class="hint">You'll get a prompt on this phone to enter your M-Pesa PIN.</p>
           </div>
+          <div>
+            <label for="promo">Promo code <span class="muted">(optional)</span></label>
+            <input class="input" id="promo" name="promo" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase" value="{{ form.promo or '' }}">
+            <p class="hint" id="promo-hint" {% if not form.promo %}hidden{% endif %}>The discount is taken off when you click Pay. You'll see the final amount before you enter your PIN.</p>
+          </div>
           {% if error %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endif %}
           <div class="total" style="border-top:1px solid var(--line);padding-top:16px">
             <span class="muted" id="count">Total</span><strong id="total">KES 0</strong>
@@ -133,15 +138,19 @@
   if (!form) return;
   const selects = [...form.querySelectorAll("select.qty")];
   const total = document.getElementById("total"), count = document.getElementById("count"), pay = document.getElementById("pay");
+  const promo = document.getElementById("promo"), promoHint = document.getElementById("promo-hint");
   const update = () => {
     let sum = 0, n = 0;
     selects.forEach(s => { n += +s.value; sum += +s.value * +s.dataset.price; });
     if (!total) return;
-    total.textContent = "KES " + sum.toLocaleString("en-KE");
+    const hasPromo = promo && promo.value.trim() !== "";
+    if (promoHint) promoHint.hidden = !hasPromo;
+    total.textContent = "KES " + sum.toLocaleString("en-KE") + (hasPromo && sum ? " before discount" : "");
     count.textContent = n ? `${n} ticket${n > 1 ? "s" : ""}` : "Total";
-    pay.textContent = n && sum === 0 ? "Get free tickets" : sum ? `Pay KES ${sum.toLocaleString("en-KE")} with M-Pesa` : "Pay with M-Pesa";
+    pay.textContent = n && sum === 0 ? "Get free tickets" : sum && !hasPromo ? `Pay KES ${sum.toLocaleString("en-KE")} with M-Pesa` : "Pay with M-Pesa";
   };
   selects.forEach(s => s.addEventListener("change", update));
+  if (promo) promo.addEventListener("input", update);
   form.addEventListener("submit", e => {
     if (!selects.some(s => +s.value > 0)) { e.preventDefault(); alert("Choose at least one ticket."); return; }
     pay.disabled = true; pay.textContent = "Reserving your tickets…";

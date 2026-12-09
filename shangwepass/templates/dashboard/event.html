@@ -145,6 +145,65 @@
     <p class="muted small" style="margin-top:8px">They need a ShangwePass account first (Sell tickets → Create account). Then they sign in and tap <strong>Open scanner</strong>.</p>
   </section>
 
+  <section id="promos">
+    <h2 style="font-size:24px">Promo codes</h2>
+    <p class="muted small" style="margin-top:4px">Give buyers a discount with a code. The discount comes off the order total, so the buyer pays less on M-Pesa and your sales show what they paid.</p>
+    {% if saved == "promo" %}<div class="alert alert-ok" style="margin-top:12px">Promo code created. Buyers can enter it at checkout now.</div>{% endif %}
+    {% if saved == "promo_on" %}<div class="alert alert-ok" style="margin-top:12px">Promo code activated.</div>{% endif %}
+    {% if saved == "promo_off" %}<div class="alert alert-ok" style="margin-top:12px">Promo code deactivated. Buyers can no longer use it.</div>{% endif %}
+    {% if promo_error %}<div class="alert alert-error" style="margin-top:12px" role="alert">{{ promo_error }}</div>{% endif %}
+    {% if promos is none %}
+      <p class="card card-pad muted small" style="margin-top:12px">Promo codes aren't available yet.</p>
+    {% else %}
+    {% if promos %}
+    <div class="card table-wrap" style="margin-top:12px">
+      <table>
+        <thead><tr><th>Code</th><th>Discount</th><th>Uses</th><th>Expires</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          {% for p in promos %}
+          <tr>
+            <td class="mono" style="font-weight:600">{{ p.code }}</td>
+            <td>{% if p.percent_off %}{{ p.percent_off }}% off{% else %}{{ p.amount_off_kes|money }} off{% endif %}</td>
+            <td>{{ p.uses }} / {{ p.max_uses if p.max_uses else "unlimited" }}</td>
+            <td class="small">{{ p.expires_at|event_date if p.expires_at else "Never" }}</td>
+            <td>{% if not p.active %}<span class="pill pill-cancelled">inactive</span>
+                {% elif p.expired %}<span class="pill pill-expired">expired</span>
+                {% elif p.max_uses and p.uses >= p.max_uses %}<span class="pill pill-pending">used up</span>
+                {% else %}<span class="pill pill-paid">active</span>{% endif %}</td>
+            <td class="num">
+              <form method="post" action="/dashboard/events/{{ ev.id }}/promos/{{ p.id }}/active">{{ csrf_field() }}
+                <input type="hidden" name="active" value="{{ '0' if p.active else '1' }}">
+                <button class="btn btn-ghost btn-sm">{{ "Deactivate" if p.active else "Activate" }}</button></form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="muted small" style="margin-top:8px">Uses count paid orders plus orders still being paid for.</p>
+    {% endif %}
+    {% set pf = promo_form or {} %}
+    <form method="post" action="/dashboard/events/{{ ev.id }}/promos" class="card card-pad form-grid cols-3" style="margin-top:12px">
+      {{ csrf_field() }}
+      <div><label for="promo-code">Code</label>
+        <input class="input" id="promo-code" name="code" required minlength="2" maxlength="20" placeholder="EARLYBIRD" style="text-transform:uppercase" autocomplete="off" value="{{ pf.code or '' }}"></div>
+      <div><label for="promo-kind">Type</label>
+        <select class="input" id="promo-kind" name="kind">
+          <option value="percent" {% if pf.kind != "amount" %}selected{% endif %}>Percent off</option>
+          <option value="amount" {% if pf.kind == "amount" %}selected{% endif %}>KES off</option>
+        </select></div>
+      <div><label for="promo-value">Value</label>
+        <input class="input" id="promo-value" name="value" type="number" min="1" required placeholder="10" value="{{ pf.value or '' }}"></div>
+      <div><label for="promo-max">Max uses (optional)</label>
+        <input class="input" id="promo-max" name="max_uses" type="number" min="1" placeholder="Unlimited" value="{{ pf.max_uses or '' }}"></div>
+      <div><label for="promo-exp">Expires (optional, Nairobi time)</label>
+        <input class="input" id="promo-exp" name="expires_at" type="datetime-local" value="{{ pf.expires_at or '' }}"></div>
+      <div class="span-all"><button class="btn btn-dark">Create promo code</button>
+        <p class="muted small" style="margin-top:8px">Letters and numbers only. A 100% code makes tickets free: they're issued straight away without M-Pesa.</p></div>
+    </form>
+    {% endif %}
+  </section>
+
   <section id="details" class="narrow" style="margin-left:0">
     <h2 style="font-size:24px;margin-bottom:16px">Event details</h2>
     {% set action = "/dashboard/events/" ~ ev.id %}{% set button = "Save changes" %}

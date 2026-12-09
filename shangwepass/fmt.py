@@ -111,6 +111,15 @@ _ERRORS = {
     "VERIFICATION_NOTE_REQUIRED": "Add a note telling the organizer why their details were rejected.",
     "NO_SUCH_VERIFICATION": "That organizer hasn't sent their verification details.",
     "VERIFICATION_CHANGED": "The organizer changed their details while you were reviewing. Check the new details and try again.",
+    "PROMO_INVALID": "That promo code isn't valid for this event. Check it, or leave it empty.",
+    "PROMO_EXPIRED": "That promo code has expired.",
+    "PROMO_USED_UP": "That promo code has been used the maximum number of times.",
+    "PROMO_BAD_CODE": "Promo codes are 2 to 20 letters and numbers, with no spaces.",
+    "PROMO_BAD_DISCOUNT": "Enter a discount: 1 to 100 percent, or a KES amount above zero.",
+    "PROMO_BAD_MAX_USES": "Max uses must be a whole number of at least 1, or empty for unlimited.",
+    "PROMO_BAD_EXPIRY": "The expiry must be in the future, or empty for no expiry.",
+    "PROMO_CODE_TAKEN": "This event already has a promo code with that name.",
+    "PROMO_NOT_FOUND": "That promo code doesn't exist or isn't yours.",
 }
 
 

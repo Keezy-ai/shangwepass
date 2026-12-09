@@ -263,7 +263,12 @@ async def manage_page(request: Request, event_id: str, status_code: int = 200, *
         t["held"] = max(0, t["sold"] - t["paid"])
     refunds = [o for o in orders if o["status"] == "needs_refund"]
     staff = await db.rpc("list_event_staff", {"p_event_id": event_id}, token)
+    try:
+        promos = await db.rpc("list_promo_codes", {"p_event_id": event_id}, token)
+    except db.DBError:  # promo.sql not applied yet: the rest of the page still works
+        promos = None
     return render(request, "dashboard/event.html", status_code, ev=ev, types=types, orders=orders, staff=staff,
+                  promos=promos,
                   stats=stats, refunds=refunds, created=request.query_params.get("created"),
                   saved=request.query_params.get("saved"), **extra)
 
@@ -483,6 +488,75 @@ async def remove_staff(request: Request, event_id: str, user_id: str):
     check_csrf(request, form.get("csrf"))
     await db.rpc("remove_event_staff", {"p_event_id": event_id, "p_user_id": user_id}, token)
     return RedirectResponse(f"/dashboard/events/{event_id}?saved=staff_removed#staff", status_code=303)
+
+
+# ---------------- Promo codes ----------------
+
+PROMO_CODE = re.compile(r"[A-Z0-9]{2,20}")
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+
+
+def promo_fields(form) -> tuple[dict | None, str | None]:
+    """Checks the new-promo form. Returns the create_promo_code arguments or an error code."""
+    code = re.sub(r"\s+", "", str(form.get("code", ""))).upper()
+    kind = form.get("kind")
+    value_raw = str(form.get("value", "")).strip()
+    max_raw = str(form.get("max_uses", "")).strip()
+    expires_raw = str(form.get("expires_at", "")).strip()
+    if not PROMO_CODE.fullmatch(code):
+        return None, "PROMO_BAD_CODE"
+    try:
+        value = int(value_raw)
+    except ValueError:
+        return None, "PROMO_BAD_DISCOUNT"
+    if kind not in ("percent", "amount") or value < 1 or (kind == "percent" and value > 100) or value > 12_500_000:
+        return None, "PROMO_BAD_DISCOUNT"
+    max_uses = None
+    if max_raw:
+        try:
+            max_uses = int(max_raw)
+        except ValueError:
+            return None, "PROMO_BAD_MAX_USES"
+        if max_uses < 1:
+            return None, "PROMO_BAD_MAX_USES"
+    expires_at = fmt.from_local_input(expires_raw) if expires_raw else None
+    if expires_raw and not expires_at:
+        return None, "PROMO_BAD_EXPIRY"
+    return {"p_code": code, "p_percent_off": value if kind == "percent" else None,
+            "p_amount_off_kes": value if kind == "amount" else None,
+            "p_max_uses": max_uses, "p_expires_at": expires_at}, None
+
+
+@router.post("/dashboard/events/{event_id}/promos")
+async def create_promo(request: Request, event_id: str):
+    _, token = await own_event(request, event_id)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    typed = {k: str(form.get(k, ""))[:40] for k in ("code", "kind", "value", "max_uses", "expires_at")}
+    fields, error = promo_fields(form)
+    if error:
+        return await manage_page(request, event_id, 400, promo_error=fmt.friendly_error(error), promo_form=typed)
+    try:
+        await db.rpc("create_promo_code", {"p_event_id": event_id, **fields}, token)
+    except db.DBError as e:
+        return await manage_page(request, event_id, 400, promo_error=fmt.friendly_error(e.message), promo_form=typed)
+    return RedirectResponse(f"/dashboard/events/{event_id}?saved=promo#promos", status_code=303)
+
+
+@router.post("/dashboard/events/{event_id}/promos/{promo_id}/active")
+async def set_promo_active(request: Request, event_id: str, promo_id: str):
+    _, token = await own_event(request, event_id)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    active = form.get("active") == "1"
+    if not UUID.fullmatch(promo_id):
+        raise HTTPException(404)
+    try:
+        await db.rpc("set_promo_active", {"p_id": promo_id, "p_active": active}, token)
+    except db.DBError as e:
+        return await manage_page(request, event_id, 400, promo_error=fmt.friendly_error(e.message))
+    return RedirectResponse(f"/dashboard/events/{event_id}?saved={'promo_on' if active else 'promo_off'}#promos",
+                            status_code=303)
 
 
 # ---------------- Export ----------------
