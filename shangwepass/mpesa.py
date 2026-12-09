@@ -53,8 +53,10 @@ async def _access_token(client: httpx.AsyncClient) -> str:
             detail = res.text[:200]
         def shape(v: str) -> str:  # length and character kinds only, never the value
             return f"{len(v)} chars, {'letters/digits only' if v.isalnum() else 'has other characters'}"
+        works_on = await which_environment()  # tells sandbox keys from live keys; never logs the keys
         raise MpesaError(f"M-Pesa sign-in failed ({res.status_code}): {detail or 'no details'} "
-                         f"[key: {shape(settings.mpesa_consumer_key)}; secret: {shape(settings.mpesa_consumer_secret)}]")
+                         f"[key: {shape(settings.mpesa_consumer_key)}; secret: {shape(settings.mpesa_consumer_secret)}; "
+                         f"keys accepted by: {works_on}; site mode: {settings.mode}]")
     body = res.json()
     _token = (body["access_token"], time.time() + int(body.get("expires_in", 3599)) - 60)
     return _token[0]
