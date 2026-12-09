@@ -34,6 +34,7 @@ button, so you can test everything before you have M-Pesa keys.
 | `supabase/approval.sql` | Event approval: new events go on sale only after an admin approves them |
 | `supabase/admin.sql` | Platform admin page (`/admin`): who is an admin, and the admin-only functions |
 | `shangwepass/sms.py`, `supabase/sms.sql` | Ticket SMS (Africa's Talking): the ticket link, at most once per paid order |
+| `supabase/verification.sql` | Organizer identity check (name, ID/passport, phone): payouts only go to verified organizers. Run after `payouts.sql` |
 
 The money logic lives in the database (`supabase/schema.sql`). Ticket prices are always read from the
 database, stock is reserved so tickets can't be oversold, unpaid orders release their seats after

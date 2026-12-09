@@ -22,6 +22,12 @@
     <a href="/admin?tab=approvals" class="btn btn-ghost btn-sm" style="margin-left:8px">Review</a>
   </div>
   {% endif %}
+  {% if ver.pending and tab != "verify" %}
+  <div class="alert alert-warn" style="margin-bottom:16px">
+    <strong>{{ ver.pending|length }} organizer{{ "s" if ver.pending|length != 1 }} waiting for identity verification.</strong>
+    <a href="/admin?tab=verify" class="btn btn-ghost btn-sm" style="margin-left:8px">Review</a>
+  </div>
+  {% endif %}
   {% if t.needs_refund %}
   <div class="refunds" style="margin-bottom:16px">
     <strong>{{ t.needs_refund }} order{{ "s" if t.needs_refund != 1 }} need{{ "" if t.needs_refund != 1 else "s" }} a refund.</strong>
@@ -62,12 +68,13 @@
   </details>
 
   <div class="row between" style="margin-top:32px">
-    <div class="tabs" style="grid-template-columns:repeat(5,auto);margin:0">
+    <div class="tabs" style="grid-template-columns:repeat(6,auto);margin:0">
       <a href="/admin?tab=approvals" class="{{ 'on' if tab == 'approvals' }}">Approvals ({{ d.review|length }})</a>
       <a href="/admin?tab=events" class="{{ 'on' if tab == 'events' }}">Events ({{ d.events|length }})</a>
       <a href="/admin?tab=organizers" class="{{ 'on' if tab == 'organizers' }}">Organizers ({{ d.organizers|length }})</a>
       <a href="/admin?tab=orders" class="{{ 'on' if tab == 'orders' }}">Orders ({{ d.orders|length }})</a>
       <a href="/admin?tab=payouts" class="{{ 'on' if tab == 'payouts' }}">Payouts{% if pay.totals.due_now %} ({{ pay.totals.due_now|money }} due){% endif %}</a>
+      <a href="/admin?tab=verify" class="{{ 'on' if tab == 'verify' }}">Verify ({{ ver.pending|length }})</a>
     </div>
     <form method="get" action="/admin" class="row">
       <input type="hidden" name="tab" value="{{ tab }}">
@@ -86,7 +93,12 @@
           <p class="eyebrow">Waiting for approval</p>
           <h2 style="font-size:24px;margin-top:4px">{{ e.title }}</h2>
           <p class="muted">{{ e.starts_at|event_date }}{% if e.venue or e.city %} · {{ [e.venue, e.city]|select|join(", ") }}{% endif %}</p>
-          <p class="small" style="margin-top:4px">By <strong>{{ e.organizer_email }}</strong></p>
+          <p class="small" style="margin-top:4px">By <strong>{{ e.organizer_email }}</strong>
+            {% set ovs = e.organizer_verification or "none" %}
+            {% if ovs == "verified" %}<span class="pill pill-published">Verified organizer</span>
+            {% elif ovs == "pending" %}<a href="/admin?tab=verify" class="pill pill-pending">ID check pending</a>
+            {% elif ovs == "rejected" %}<span class="pill pill-needs_refund">ID check rejected</span>
+            {% else %}<span class="pill pill-cancelled">Unverified</span>{% endif %}</p>
         </div>
         <a href="/e/{{ e.slug }}" target="_blank" class="small" style="color:var(--flame)">Open event page ↗</a>
       </div>
@@ -109,6 +121,71 @@
     <div class="card empty">Nothing to approve. New events from organizers will appear here.</div>
     {% endfor %}
   </div>
+  {% elif tab == "verify" %}
+  <p class="small muted" style="margin-top:16px">Check each organizer's name and ID or passport number before approving, for example against a photo of their ID or with a call to their phone. Only verified organizers can be paid.</p>
+  {% if verify_error %}<p class="alert alert-error" role="alert" style="margin-top:12px">{{ verify_error }}</p>{% endif %}
+  <div class="stack" style="margin-top:16px">
+    {% for vr in ver.pending %}
+    {% set vf = verify_form if verify_form.user_id == vr.user_id else {} %}
+    <div class="card card-pad">
+      <div class="row between" style="align-items:flex-start">
+        <div>
+          <p class="eyebrow">Waiting for verification</p>
+          <h2 style="font-size:24px;margin-top:4px">{{ vr.legal_name }}</h2>
+          <p class="small" style="margin-top:4px">{{ vr.email or "deleted account" }} · {{ vr.events }} event{{ "s" if vr.events != 1 }} · sent {{ vr.submitted_at|event_date }}</p>
+        </div>
+        <span class="pill pill-pending">Pending review</span>
+      </div>
+      <table style="margin-top:12px">
+        <tbody>
+          <tr><th>Legal name</th><td>{{ vr.legal_name }}</td></tr>
+          <tr><th>ID / passport number</th><td class="mono">{{ vr.id_number }}</td></tr>
+          <tr><th>Phone</th><td class="mono">{{ vr.phone }}</td></tr>
+          <tr><th>Organization</th><td>{{ vr.org_name or "—" }}</td></tr>
+        </tbody>
+      </table>
+      <div class="row" style="margin-top:16px;align-items:flex-start">
+        <form method="post" action="/admin/verifications/{{ vr.user_id }}">{{ csrf_field() }}
+          <input type="hidden" name="decision" value="verified">
+          <input type="hidden" name="submitted_at" value="{{ vr.submitted_at }}">
+          <button class="btn btn-primary">Approve</button></form>
+        <form method="post" action="/admin/verifications/{{ vr.user_id }}" class="row" style="flex:1;min-width:260px">{{ csrf_field() }}
+          <input type="hidden" name="decision" value="rejected">
+          <input type="hidden" name="submitted_at" value="{{ vr.submitted_at }}">
+          <input class="input" name="note" maxlength="500" required placeholder="Reason for the organizer, e.g. name doesn't match the ID" style="flex:1" value="{{ vf.note or '' }}">
+          <button class="btn btn-ghost btn-danger">Reject</button></form>
+      </div>
+    </div>
+    {% else %}
+    <div class="card empty">Nobody is waiting for verification{% if q %} matching “{{ q }}”{% endif %}.</div>
+    {% endfor %}
+  </div>
+  <h2 style="font-size:20px;margin-top:32px">Reviewed</h2>
+  <div class="card table-wrap" style="margin-top:12px">
+    <table>
+      <thead><tr><th>Organizer</th><th>Legal name</th><th>ID / passport</th><th>Status</th><th>Reviewed</th><th></th></tr></thead>
+      <tbody>
+      {% for vr in ver.reviewed %}
+        <tr>
+          <td class="small">{{ vr.email or "deleted account" }}{% if vr.org_name %}<p class="muted">{{ vr.org_name }}</p>{% endif %}</td>
+          <td>{{ vr.legal_name }}</td>
+          <td class="mono small">{{ vr.id_masked }}</td>
+          <td>{% if vr.status == "verified" %}<span class="pill pill-published">Verified</span>{% else %}<span class="pill pill-needs_refund">Rejected</span>{% endif %}
+            {% if vr.admin_note %}<p class="muted small">{{ vr.admin_note }}</p>{% endif %}</td>
+          <td class="small">{{ vr.reviewed_at|event_date if vr.reviewed_at else "—" }}{% if vr.reviewed_by_email %}<p class="muted">by {{ vr.reviewed_by_email }}</p>{% endif %}</td>
+          <td class="num">{% if vr.status == "verified" %}
+            <form method="post" action="/admin/verifications/{{ vr.user_id }}" class="row"
+                  onsubmit="return confirm('Revoke this verification? Payouts to this organizer will be blocked until they are verified again.')">{{ csrf_field() }}
+              <input type="hidden" name="decision" value="rejected">
+              <input class="input" name="note" maxlength="500" required placeholder="Reason" style="width:140px">
+              <button class="btn btn-ghost btn-sm btn-danger">Revoke</button></form>{% endif %}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="empty">No verifications reviewed yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% elif tab == "payouts" %}
   {% set pt = pay.totals %}
   <div class="stats" style="margin-top:16px">
@@ -125,6 +202,8 @@
       <div class="row between" style="align-items:flex-start">
         <div>
           <strong>{{ o.email or "deleted account" }}</strong>
+          {% if o.verified %}<span class="pill pill-published">Verified</span>
+          {% else %}<a href="/admin?tab=verify" class="pill pill-needs_refund">Unverified{% if o.verification_status == "pending" %}: review pending{% elif o.verification_status == "rejected" %}: rejected{% endif %}</a>{% endif %}
           <p class="small muted">Sales {{ o.gross|money }} · fee {{ o.fee|money }} · earned {{ o.net|money }} · paid {{ o.paid_out|money }}{% if o.upcoming %} · {{ o.upcoming|money }} from upcoming events{% endif %}</p>
           <p class="small" style="margin-top:4px">{% if o.mpesa_phone or o.notes %}Send to: {% if o.mpesa_phone %}<span class="mono">M-Pesa {{ o.mpesa_phone }}</span>{% if o.account_name %} ({{ o.account_name }}){% endif %}{% endif %}{% if o.notes %}<br><span class="muted">{{ o.notes }}</span>{% endif %}{% else %}<span style="color:var(--flame-dark)">No payout details yet. Ask the organizer to add them under Earnings &amp; payouts.</span>{% endif %}</p>
         </div>
@@ -154,7 +233,12 @@
             <input class="input" id="ref-{{ loop.index }}" name="reference" required maxlength="100" placeholder="M-Pesa code, e.g. QK12ABC345" style="width:200px" value="{{ pf.reference or '' }}"></div>
           <div style="flex:1;min-width:160px"><label class="small" for="note-{{ loop.index }}">Note (optional)</label>
             <input class="input" id="note-{{ loop.index }}" name="note" maxlength="500" value="{{ pf.note or '' }}"></div>
-          <button class="btn btn-primary">Record payout</button>
+          {% if o.verified %}<button class="btn btn-primary">Record payout</button>
+          {% else %}<button class="btn btn-primary" disabled title="Verify this organizer first">Record payout</button>
+          <p class="small" style="flex-basis:100%;color:var(--flame-dark)">You can't pay this organizer until their identity is verified.
+            {% if o.verification_status == "pending" %}<a href="/admin?tab=verify">Review their details</a>.
+            {% elif o.verification_status == "rejected" %}Their details were rejected; they need to send new ones.
+            {% else %}Ask them to send their ID details under Earnings &amp; payouts.{% endif %}</p>{% endif %}
         </form>
       </details>
     </div>

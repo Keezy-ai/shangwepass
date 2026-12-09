@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 import logging
+import uuid
 
 from .. import db, fmt, mpesa, sms
 from ..config import settings
@@ -30,10 +31,12 @@ async def admin_home(request: Request, tab: str = "", q: str = "", msg: str = ""
 
 
 async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = "", mcheck: str = "",
-                     status_code: int = 200, pay_error: str = "", pay_form: dict | None = None):
+                     status_code: int = 200, pay_error: str = "", pay_form: dict | None = None,
+                     verify_error: str = "", verify_form: dict | None = None):
     _, token = await require_admin(request)
     data = await db.rpc("admin_overview", {}, token)
     pay = await db.rpc("admin_payouts", {}, token)
+    ver = await db.rpc("admin_verifications", {}, token)
     q = q.strip().lower()
     if q:
         def hit(row: dict, *keys: str) -> bool:
@@ -60,12 +63,14 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
     messages = {"hidden": "Event hidden from the public.", "published": "Event is live again.",
                 "approved": "Event approved: it's now on sale.", "rejected": "Event rejected. The organizer can see your note.",
                 "paid": "Payout recorded. The organizer can see it on their Earnings page.",
-                "unpaid": "Payout removed.", "sms_sent": "Ticket SMS sent to the buyer."}
+                "unpaid": "Payout removed.", "sms_sent": "Ticket SMS sent to the buyer.",
+                "verified": "Organizer verified. You can now record payouts to them.",
+                "verification_rejected": "Verification rejected. The organizer can see your note and send new details."}
     errors = {"sms_off": "SMS isn't set up: add AT_API_KEY and AT_USERNAME in Vercel (and SMS_MODE=live), then redeploy.",
               "sms_wait": "Not sent: this order got an SMS less than a minute ago, or isn't paid. Wait a minute and try again.",
               "sms_failed": "The SMS couldn't be sent. The reason is shown on the order."}
     data["review"] = [e for e in data["events"] if e["status"] == "published" and e["review_status"] == "pending"]
-    if tab not in ("approvals", "events", "organizers", "orders", "payouts"):
+    if tab not in ("approvals", "events", "organizers", "orders", "payouts", "verify"):
         tab = "approvals" if data["review"] else "events"
     checks = {
         "missing": ("bad", "The Daraja Consumer Key or Secret isn't saved in Vercel."),
@@ -79,8 +84,12 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
         pay["organizers"] = [o for o in pay["organizers"] if q in str(o.get("email") or "").lower()]
         pay["payouts"] = [p for p in pay["payouts"] if q in str(p.get("email") or "").lower()
                           or q in str(p.get("reference") or "").lower()]
+        # ID numbers are deliberately not searchable, so they never need to go in a URL (and its logs).
+        for key in ("pending", "reviewed"):
+            ver[key] = [v for v in ver[key] if hit(v, "email", "legal_name", "org_name")]
     return render(request, "admin.html", status_code, d=data, tab=tab, q=q, message=messages.get(msg),
-                  error=errors.get(msg), setup=setup, mcheck=checks.get(mcheck), pay=pay, pay_error=pay_error, pay_form=pay_form or {})
+                  error=errors.get(msg), setup=setup, mcheck=checks.get(mcheck), pay=pay, pay_error=pay_error, pay_form=pay_form or {},
+                  ver=ver, verify_error=verify_error, verify_form=verify_form or {})
 
 
 @router.post("/admin/payouts")
@@ -163,3 +172,33 @@ async def admin_resend_sms(request: Request, order_id: str):
     result = await sms.send_ticket_sms(order_id, resend=True)
     msg = {"sent": "sms_sent", "rate_limited": "sms_wait"}.get(result, "sms_failed")
     return RedirectResponse(f"/admin?tab=orders&msg={msg}", status_code=303)
+
+
+@router.post("/admin/verifications/{user_id}")
+async def admin_review_verification(request: Request, user_id: str):
+    """Approve or reject an organizer's identity details. Never log the ID number."""
+    _, token = await require_admin(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    try:
+        user_id = str(uuid.UUID(user_id))
+    except ValueError:
+        raise HTTPException(404)
+    decision = "verified" if form.get("decision") == "verified" else "rejected"
+    note = str(form.get("note", "")).strip()[:500]
+    submitted_at = str(form.get("submitted_at", "")).strip() or None
+    if decision == "rejected" and not note:
+        return await admin_page(request, tab="verify", status_code=400,
+                                verify_error=fmt.friendly_error("VERIFICATION_NOTE_REQUIRED"),
+                                verify_form={"user_id": user_id, "note": note})
+    try:
+        await db.rpc("admin_review_verification", {"p_user_id": user_id, "p_decision": decision,
+                                                   "p_note": note or None, "p_submitted_at": submitted_at}, token)
+    except db.DBError as e:
+        error = fmt.friendly_error(e.message)
+        if error.startswith("Something went wrong"):
+            error = "Couldn't save that review. Refresh the page and try again."
+        return await admin_page(request, tab="verify", status_code=400, verify_error=error,
+                                verify_form={"user_id": user_id, "note": note})
+    return RedirectResponse(f"/admin?tab=verify&msg={'verified' if decision == 'verified' else 'verification_rejected'}",
+                            status_code=303)
