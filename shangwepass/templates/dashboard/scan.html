@@ -45,13 +45,13 @@
       });
       r = await res.json();
     } catch { r = { result: "error", message: "No connection" }; }
-    const titles = { ok: "✓ Welcome in", already_checked_in: "Already used", not_found: "✗ Invalid ticket",
+    const titles = { ok: "✓ Welcome in", already_checked_in: "✗ USED: do not let in", not_found: "✗ Invalid ticket",
                      wrong_event: "✗ Ticket for another event", error: "✗ Error" };
-    const tone = r.result === "ok" ? "scan-ok" : r.result === "already_checked_in" ? "scan-warn" : "scan-bad";
+    const tone = r.result === "ok" ? "scan-ok" : "scan-bad";
     result.className = "scan-result " + tone;
     result.innerHTML = `<h2>${titles[r.result] || "✗ Error"}</h2>` +
       (r.holder_name ? `<p style="font-size:18px;margin-top:4px">${esc(r.holder_name)} · ${esc(r.type)}</p>` : "") +
-      (r.checked_in_time ? `<p class="small">Checked in at ${esc(r.checked_in_time)}</p>` : "") +
+      (r.checked_in_time ? `<p class="small">${r.result === "ok" ? "Checked in at" : "This ticket was already scanned at"} ${esc(r.checked_in_time)}</p>` : "") +
       (r.code ? `<p class="mono small" style="opacity:.8;margin-top:4px">${esc(r.code)}</p>` : "") +
       (r.message ? `<p class="small">${esc(r.message)}</p>` : "");
     result.hidden = false;
