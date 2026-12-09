@@ -44,22 +44,66 @@ def _when(value: str | None) -> str:
     return f"{d:%a} {d.day} {d:%b} {clock}"
 
 
-def ticket_link(order_id: str, access_token: str) -> str:
+# GSM-7: these ASCII characters fit in one 160-character SMS. Anything else (backtick, and the
+# 2-septet extension characters {}[]~^|\) is replaced so counting characters counts septets.
+_GSM_SAFE = re.compile(r"[^A-Za-z0-9 !\"#$%&'()*+,\-./:;<=>?@_]")
+SMS_LIMIT = 160
+SHORT_CODE = re.compile(r"[a-hjkmnp-z2-9]{10}")
+
+
+def _gsm(text: str) -> str:
+    text = _ascii(text).translate(str.maketrans("[]{}", "()()"))
+    return re.sub(r"\s+", " ", _GSM_SAFE.sub(" ", text)).strip()
+
+
+def ticket_link(order_id: str, access_token: str, short_code: str | None = None) -> str:
+    """The short /t/<code> link when the order has a code (supabase/shortlinks.sql), else the long one."""
+    if short_code and SHORT_CODE.fullmatch(short_code):
+        return f"{settings.app_url}/t/{short_code}"
     return f"{settings.app_url}/orders/{order_id}?t={access_token}"
 
 
+def _trim(title: str, size: int) -> str:
+    """Shortens the title to at most size characters, at a word break when one is close."""
+    if len(title) <= size:
+        return title
+    cut = title[:size]
+    if title[size] != " " and " " in cut[-12:]:
+        cut = cut[:cut.rindex(" ")]
+    return cut.rstrip(" ,.-:;&")
+
+
 def ticket_message(order: dict) -> str:
-    """The SMS text for an order row loaded by _load_order."""
+    """The SMS text for an order row loaded by _load_order. Always at most 160 GSM-7 characters
+    (one SMS) when the order has a short code: drops the M-Pesa code first, then shortens the title.
+    For example "ShangwePass: 2 tickets, Kitale Vibe, Sat 20 Dec 8PM. Tickets: https://.../t/abcd2345ef"."""
     n = sum(i["quantity"] for i in order.get("order_items") or []) or 1
     ev = order.get("event") or {}
-    title = _ascii(ev.get("title") or "your event")
-    if len(title) > 40:
-        title = title[:39].rstrip() + "."
+    title = _gsm(ev.get("title") or "") or "your event"
     when = _when(ev.get("starts_at"))
-    text = (f"ShangwePass: {n} ticket{'s' if n != 1 else ''} for {title}{', ' + when if when else ''}. "
-            f"Show QR at gate: {ticket_link(order['id'], order['access_token'])}")
-    if order.get("mpesa_receipt"):
-        text += f" M-Pesa {order['mpesa_receipt']}"
+    link = ticket_link(order["id"], order["access_token"], order.get("short_code"))
+    receipt = re.sub(r"[^A-Za-z0-9]", "", order.get("mpesa_receipt") or "")[:20]
+    # Without a short code (shortlinks.sql not run yet) the long link can't fit one SMS: allow two.
+    limit = SMS_LIMIT if link.endswith("/t/" + str(order.get("short_code"))) else 2 * 153
+
+    def build(title: str, when: str, receipt: str) -> str:
+        what = ", ".join(x for x in (title, when) if x)
+        return (f"ShangwePass: {n} ticket{'s' if n != 1 else ''}{', ' + what if what else ''}. "
+                f"Tickets: {link}" + (f" M-Pesa {receipt}" if receipt else ""))
+
+    for r in ([receipt, ""] if receipt else [""]):
+        text = build(title, when, r)
+        if len(text) <= limit:
+            return text
+    # Still too long without the receipt: shorten the title (keep at least a few letters of it).
+    room = limit - len(build("", when, "")) - 2  # - 2: the ", " before the title
+    if room >= 8:
+        return build(_trim(title, room), when, "")
+    # Very long APP_URL: drop the date, then the title. The link always stays whole.
+    room = limit - len(build("", "", "")) - 2
+    text = build(_trim(title, room), "", "") if room >= 4 else build("", "", "")
+    if len(text) > limit:
+        log.warning("Ticket SMS is %d characters: APP_URL is too long", len(text))
     return text
 
 
@@ -70,7 +114,7 @@ def _masked(phone: str) -> str:
 async def _load_order(order_id: str) -> dict | None:
     return await db.select_one("orders", {
         "id": f"eq.{order_id}",
-        "select": "id,status,access_token,buyer_phone,mpesa_receipt,event:events(title,starts_at),order_items(quantity)",
+        "select": "id,status,access_token,short_code,buyer_phone,mpesa_receipt,event:events(title,starts_at),order_items(quantity)",
     }, admin=True)
 
 
@@ -80,7 +124,7 @@ async def deliver(phone: str, message: str) -> str:
     if not re.fullmatch(r"254[17]\d{8}", phone or ""):
         raise SmsError("Bad phone number")
     if mode == "mock":
-        log.info("SMS (mock) to %s: %s", _masked(phone), re.sub(r"\?t=[\w-]+", "?t=…", message))
+        log.info("SMS (mock) to %s: %s", _masked(phone), re.sub(r"(\?t=|/t/)[\w-]+", r"\1…", message))
         return "mock"
     if mode not in ENDPOINTS:
         raise SmsError("SMS is off")
