@@ -44,6 +44,15 @@ templates.env.globals["support"] = {"email": settings.support_email, "phone": se
                                     "commission": settings.commission_percent}
 
 
+def cdn_cache(response, seconds: int = 30):
+    """Let Vercel's CDN serve this public page for a few seconds, so a link going viral doesn't send
+    every visitor to the server and database. Browsers still check for a fresh copy each time.
+    Only for pages with nothing personal on them: no user, no CSRF token, no order data."""
+    response.headers["Cache-Control"] = "public, max-age=0, must-revalidate"
+    response.headers["Vercel-CDN-Cache-Control"] = f"max-age={seconds}, stale-while-revalidate=300"
+    return response
+
+
 def render(request: Request, name: str, status_code: int = 200, **ctx):
     return templates.TemplateResponse(
         request, name,
@@ -98,7 +107,8 @@ class SessionMiddleware(BaseHTTPMiddleware):
         # Signed-in and order pages carry personal data and CSRF tokens: never store them in any cache.
         if needs_user or request.url.path.startswith(("/orders", "/tickets", "/forgot")):
             response.headers.setdefault("Cache-Control", "no-store")
-        if CSRF not in request.cookies:
+        # A shared (CDN-cached) page must not carry anyone's cookie.
+        if CSRF not in request.cookies and "Vercel-CDN-Cache-Control" not in response.headers:
             response.set_cookie(CSRF, request.state.csrf, httponly=True, samesite="lax",
                                 secure=settings.secure_cookies, max_age=60 * 60 * 24 * 30)
         if new_session and not getattr(request.state, "signed_out", False):

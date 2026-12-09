@@ -17,7 +17,7 @@ from .. import db, fmt, sms
 from ..config import settings
 from ..mpesa import MpesaError
 from ..payments import mark_paid, reconcile, request_payment
-from ..web import check_csrf, render, templates
+from ..web import cdn_cache, check_csrf, render, templates
 
 router = APIRouter()
 log = logging.getLogger("shangwepass")
@@ -98,8 +98,9 @@ async def home(request: Request, q: str = "", city: str = "", when: str = "", ca
     chips = [("", "All", chip_url(""))] + [(slug, label, chip_url(slug))
                                            for slug, label in fmt.CATEGORIES.items() if slug in present]
     searching = bool(q or city or when or cat)
-    return render(request, "home.html", events=[summarize(e) for e in events], q=q, city=city, when=when,
-                  cat=cat, cities=cities, chips=chips, when_options=WHEN_OPTIONS, searching=searching)
+    response = render(request, "home.html", events=[summarize(e) for e in events], q=q, city=city, when=when,
+                      cat=cat, cities=cities, chips=chips, when_options=WHEN_OPTIONS, searching=searching)
+    return response if searching else cdn_cache(response)
 
 
 async def load_event(slug: str, token: str | None = None) -> dict | None:
@@ -130,7 +131,8 @@ async def event_page(request: Request, slug: str):
     response = render(request, "event.html", ev=ev, form={}, picked={}, page_url=event_url(slug))
     if not ev["public"]:  # organizer preview: keep it out of caches and search results
         response.headers["Cache-Control"] = "private, no-store"
-    return response
+        return response
+    return cdn_cache(response)
 
 
 @router.post("/e/{slug}/checkout")
