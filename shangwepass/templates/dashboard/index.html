@@ -8,6 +8,20 @@
     <a href="/dashboard/events/new" class="btn btn-primary">+ New event</a>
   </div>
 </div>
+{% if staff_events %}
+<section style="margin-top:24px">
+  <h2 style="font-size:20px">Events you scan for</h2>
+  <p class="muted small">You're gate staff for these events. You can check tickets in; sales stay private to the organizer.</p>
+  <div class="stack" style="margin-top:12px">
+    {% for e in staff_events %}
+    <div class="card card-pad row between">
+      <div><p style="font-weight:600">{{ e.title }}</p><p class="muted small">{{ e.starts_at|event_date }}{% if e.venue %} · {{ e.venue }}{% endif %}</p></div>
+      <a href="/dashboard/events/{{ e.id }}/scan" class="btn btn-dark btn-sm">Open scanner</a>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 {% if events %}
 <div class="stats" style="margin-top:24px">
   <div class="card stat"><p class="label">Money made</p><p class="v">{{ totals.revenue|money }}</p><p class="small muted">{{ totals.revenue_today|money }} today</p></div>
@@ -16,7 +30,8 @@
   <div class="card stat"><p class="label">Guests checked in</p><p class="v">{{ totals.checked_in }}</p><p class="small muted">across all events</p></div>
 </div>
 {% endif %}
-{% if not events %}
+{% if not events and staff_events %}
+{% elif not events %}
   <div class="card empty" style="margin-top:24px">
     <p style="font:700 20px var(--display);color:var(--ink)">No events yet</p>
     <p style="margin-top:4px">Create your first event, add ticket types and publish it to start selling.</p>

@@ -2,8 +2,9 @@
 {% block title %}Check-in · {{ ev.title }}{% endblock %}
 {% block dash %}
 <div style="max-width:520px;margin:0 auto" class="stack">
-  <a href="/dashboard/events/{{ ev.id }}" class="muted small" style="text-decoration:none">← {{ ev.title }}</a>
+  <a href="{{ '/dashboard/events/' ~ ev.id if ev.is_organizer else '/dashboard' }}" class="muted small" style="text-decoration:none">← {{ "Back to event" if ev.is_organizer else "Your events" }}</a>
   <h1 style="font-size:32px">Check-in</h1>
+  <p class="muted" style="margin-top:-8px">{{ ev.title }}</p>
   <div class="viewfinder">
     <video id="video" playsinline muted hidden></video>
     <canvas id="canvas" hidden></canvas>

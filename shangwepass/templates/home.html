@@ -6,16 +6,34 @@
     <p class="eyebrow">Karibu kwa shangwe</p>
     <h1>Find the party. <em>Pay with M-Pesa.</em> Walk right in.</h1>
     <p class="lead">Concerts, festivals, conferences and more. Your tickets arrive as QR codes the moment you pay.</p>
-    <div class="row">
-      <a href="#events" class="btn btn-primary">Browse events</a>
-      <a href="/dashboard" class="btn btn-light">Sell tickets</a>
-    </div>
+    <form method="get" action="/#events" class="search" role="search">
+      <label for="q" class="sr-only">Search events</label>
+      <input id="q" name="q" class="input" type="search" value="{{ q }}" placeholder="Search events, artists, venues or towns" maxlength="60">
+      <label for="city" class="sr-only">Town</label>
+      <select id="city" name="city" class="input">
+        <option value="">All towns</option>
+        {% for c in cities %}<option value="{{ c }}" {% if city|lower == c|lower %}selected{% endif %}>{{ c }}</option>{% endfor %}
+      </select>
+      <label for="when" class="sr-only">Date</label>
+      <select id="when" name="when" class="input">
+        {% for k, label in when_options.items() %}<option value="{{ k }}" {% if when == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-primary">Search</button>
+    </form>
+    <p class="small" style="margin-top:12px;opacity:.8">Selling tickets? <a href="/dashboard" style="color:var(--sun)">Start here</a></p>
   </div>
 </section>
 <section id="events" class="section">
   <div class="wrap">
-    <h2>Upcoming events</h2>
-    {% if not events %}
+    <div class="row between">
+      <h2>{% if searching %}{{ events|length }} event{{ "" if events|length == 1 else "s" }} found{% else %}Upcoming events{% endif %}</h2>
+      {% if searching %}<a href="/#events" class="btn btn-ghost btn-sm">Clear search</a>{% endif %}
+    </div>
+    {% if not events and searching %}
+      <div class="card empty" style="margin-top:24px">
+        No events match your search. Try another word, town or date.
+      </div>
+    {% elif not events %}
       <div class="card empty" style="margin-top:24px">
         No events on sale yet. <a href="/dashboard/events/new" style="color:var(--flame);font-weight:600">Create the first one</a>.
       </div>

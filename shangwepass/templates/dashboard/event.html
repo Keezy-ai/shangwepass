@@ -120,6 +120,31 @@
     {% endif %}
   </section>
 
+  <section id="staff" class="narrow" style="margin-left:0">
+    <h2 style="font-size:24px">Gate staff</h2>
+    <p class="muted small" style="margin-top:4px">People who can scan tickets for this event on their own phone. They only see the scanner: no sales, money or buyer list.</p>
+    {% if saved == "staff" %}<div class="alert alert-ok" style="margin-top:12px">Added. They'll see this event under "Events you scan for" when they sign in.</div>{% endif %}
+    {% if saved == "staff_removed" %}<div class="alert alert-ok" style="margin-top:12px">Removed. They can no longer scan this event.</div>{% endif %}
+    {% if staff_error %}<div class="alert alert-error" style="margin-top:12px">{{ staff_error }}</div>{% endif %}
+    {% if staff %}
+    <div class="card" style="margin-top:12px">
+      {% for m in staff %}
+      <div class="card-pad row between" {% if not loop.first %}style="border-top:1px solid var(--line)"{% endif %}>
+        <span>{{ m.email }}</span>
+        <form method="post" action="/dashboard/events/{{ ev.id }}/staff/{{ m.user_id }}/remove">{{ csrf_field() }}
+          <button class="btn btn-ghost btn-sm">Remove</button></form>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <form method="post" action="/dashboard/events/{{ ev.id }}/staff" class="row" style="margin-top:12px;flex-wrap:nowrap">{{ csrf_field() }}
+      <label for="staff-email" class="sr-only">Staff email</label>
+      <input id="staff-email" name="email" type="email" class="input" required placeholder="staff@example.com" value="{{ staff_email or '' }}">
+      <button class="btn btn-dark">Add</button>
+    </form>
+    <p class="muted small" style="margin-top:8px">They need a ShangwePass account first (Sell tickets → Create account). Then they sign in and tap <strong>Open scanner</strong>.</p>
+  </section>
+
   <section id="details" class="narrow" style="margin-left:0">
     <h2 style="font-size:24px;margin-bottom:16px">Event details</h2>
     {% set action = "/dashboard/events/" ~ ev.id %}{% set button = "Save changes" %}

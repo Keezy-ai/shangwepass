@@ -185,3 +185,8 @@ details.tt-edit > summary::-webkit-details-marker { display: none; }
   .site-header, .site-footer, .no-print { display: none !important; }
   body { background: #fff; }
 }
+
+/* Event search */
+.search { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 28px; max-width: 760px; }
+.search .input { background: #fff; color: var(--ink); }
+@media (min-width: 720px) { .search { grid-template-columns: 2fr 1fr 1fr auto; } }

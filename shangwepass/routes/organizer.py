@@ -111,7 +111,9 @@ async def dashboard(request: Request):
         s = sales["events"].get(e["id"], {})
         e["sold"], e["revenue"], e["orders"] = s.get("tickets", 0), s.get("revenue", 0), s.get("orders", 0)
     is_admin = await db.rpc("is_platform_admin", {}, token)
-    return render(request, "dashboard/index.html", events=events, totals=sales["totals"], is_admin=is_admin)
+    staff_events = await db.rpc("my_staff_events", {}, token)
+    return render(request, "dashboard/index.html", events=events, totals=sales["totals"], is_admin=is_admin,
+                  staff_events=staff_events)
 
 
 def event_fields(form) -> tuple[dict | None, str | None]:
@@ -206,7 +208,8 @@ async def manage_page(request: Request, event_id: str, status_code: int = 200, *
         t["paid"], t["earned"] = s.get("tickets", 0), s.get("revenue", 0)
         t["held"] = max(0, t["sold"] - t["paid"])
     refunds = [o for o in orders if o["status"] == "needs_refund"]
-    return render(request, "dashboard/event.html", status_code, ev=ev, types=types, orders=orders,
+    staff = await db.rpc("list_event_staff", {"p_event_id": event_id}, token)
+    return render(request, "dashboard/event.html", status_code, ev=ev, types=types, orders=orders, staff=staff,
                   stats=stats, refunds=refunds, created=request.query_params.get("created"),
                   saved=request.query_params.get("saved"), **extra)
 
@@ -301,9 +304,21 @@ async def delete_ticket_type(request: Request, event_id: str, tt_id: str):
 
 # ---------------- Check-in ----------------
 
+async def scanner_event(request: Request, event_id: str) -> tuple[dict, str]:
+    """The event, if the signed-in user is its organizer or one of its gate staff."""
+    _, token = require_user(request)
+    try:
+        ev = await db.rpc("scanner_event", {"p_event_id": event_id}, token)
+    except db.DBError:
+        ev = None
+    if not ev:
+        raise HTTPException(404)
+    return ev, token
+
+
 @router.get("/dashboard/events/{event_id}/scan")
 async def scan_page(request: Request, event_id: str):
-    ev, _ = await own_event(request, event_id)
+    ev, _ = await scanner_event(request, event_id)
     return render(request, "dashboard/scan.html", ev=ev)
 
 
@@ -316,10 +331,36 @@ async def check_in(request: Request, event_id: str):
     try:
         result = await db.rpc("check_in_ticket", {"p_event_id": event_id, "p_code": code}, token)
     except db.DBError as e:
-        return JSONResponse({"result": "error", "message": e.message}, status_code=400)
+        return JSONResponse({"result": "error", "message": fmt.friendly_error(e.message)}, status_code=400)
     if result.get("checked_in_at"):
         result["checked_in_time"] = fmt.time_only(result["checked_in_at"])
     return result
+
+
+# ---------------- Gate staff ----------------
+
+@router.post("/dashboard/events/{event_id}/staff")
+async def add_staff(request: Request, event_id: str):
+    _, token = await own_event(request, event_id)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    email = str(form.get("email", "")).strip()[:200]
+    if "@" not in email:
+        return await manage_page(request, event_id, 400, staff_error="Enter the email they signed up with.")
+    try:
+        await db.rpc("add_event_staff", {"p_event_id": event_id, "p_email": email}, token)
+    except db.DBError as e:
+        return await manage_page(request, event_id, 400, staff_error=fmt.friendly_error(e.message), staff_email=email)
+    return RedirectResponse(f"/dashboard/events/{event_id}?saved=staff#staff", status_code=303)
+
+
+@router.post("/dashboard/events/{event_id}/staff/{user_id}/remove")
+async def remove_staff(request: Request, event_id: str, user_id: str):
+    _, token = await own_event(request, event_id)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    await db.rpc("remove_event_staff", {"p_event_id": event_id, "p_user_id": user_id}, token)
+    return RedirectResponse(f"/dashboard/events/{event_id}?saved=staff_removed#staff", status_code=303)
 
 
 # ---------------- Export ----------------

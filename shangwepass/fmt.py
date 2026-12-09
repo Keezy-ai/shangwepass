@@ -84,6 +84,9 @@ _ERRORS = {
     "BAD_QUANTITY": "Invalid ticket quantity.",
     "UNKNOWN_TICKET_TYPE": "One of the ticket types no longer exists. Refresh the page.",
     "TOO_MANY_TICKETS": "You can buy at most 50 tickets in one order.",
+    "STAFF_NO_ACCOUNT": "No ShangwePass account uses that email. Ask them to create one (Sell tickets → Create account), then add them again.",
+    "STAFF_IS_YOU": "That's your own account. You can already scan this event.",
+    "NOT_YOUR_EVENT": "You don't have access to scan this event.",
     "TOO_MANY_ATTEMPTS": "Too many orders from your connection. Wait 10 minutes and try again.",
 }
 

@@ -40,14 +40,52 @@ def summarize(ev: dict) -> dict:
     return ev
 
 
+WHEN_OPTIONS = {"": "Any date", "today": "Today", "weekend": "This weekend", "month": "Next 30 days"}
+
+
+def date_window(when: str) -> tuple[datetime, datetime | None]:
+    """Start/end of the chosen period, in Nairobi time. Past events (over 12h ago) never show."""
+    now = datetime.now(fmt.NAIROBI)
+    floor = now - timedelta(hours=12)
+    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if when == "today":
+        return max(floor, day), day + timedelta(days=1)
+    if when == "weekend":  # Friday 00:00 to Monday 00:00; during the weekend, the current one
+        friday = day + timedelta(days=(4 - day.weekday()) % 7) if day.weekday() < 4 else day - timedelta(days=day.weekday() - 4)
+        return max(floor, friday), friday + timedelta(days=3)
+    if when == "month":
+        return floor, now + timedelta(days=30)
+    return floor, None
+
+
+def clean_query(q: str) -> str:
+    """Letters, digits, spaces and a few safe marks only: keeps the database filter well-formed."""
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s'&.-]", " ", q)).strip()[:60]
+
+
 @router.get("/")
-async def home(request: Request):
-    since = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
-    events, _ = await db.select("events", {
+async def home(request: Request, q: str = "", city: str = "", when: str = ""):
+    q, city = clean_query(q), clean_query(city)
+    when = when if when in WHEN_OPTIONS else ""
+    start, end = date_window(when)
+    params = {
         "select": "slug,title,venue,city,starts_at,cover_url,status,ticket_types(price_kes,quantity,sold)",
-        "status": "eq.published", "starts_at": f"gte.{since}", "order": "starts_at", "limit": "60",
-    })
-    return render(request, "home.html", events=[summarize(e) for e in events])
+        "status": "eq.published", "order": "starts_at", "limit": "60",
+        "and": f"(starts_at.gte.{start.isoformat()}" + (f",starts_at.lt.{end.isoformat()}" if end else "") + ")",
+    }
+    if q:
+        like = f"*{q}*"
+        params["or"] = f"(title.ilike.{like},venue.ilike.{like},city.ilike.{like},description.ilike.{like})"
+    if city:
+        params["city"] = f"ilike.{city}"
+    events, _ = await db.select("events", params)
+    # Cities with upcoming events, for the filter menu
+    all_upcoming, _ = await db.select("events", {
+        "select": "city", "status": "eq.published", "starts_at": f"gte.{date_window('')[0].isoformat()}", "limit": "500"})
+    cities = sorted({(e["city"] or "").strip().title() for e in all_upcoming if (e["city"] or "").strip()})
+    searching = bool(q or city or when)
+    return render(request, "home.html", events=[summarize(e) for e in events], q=q, city=city, when=when,
+                  cities=cities, when_options=WHEN_OPTIONS, searching=searching)
 
 
 async def load_event(slug: str, token: str | None = None) -> dict | None:
