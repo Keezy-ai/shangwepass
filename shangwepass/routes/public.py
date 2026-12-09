@@ -229,6 +229,39 @@ async def find_tickets(request: Request):
     return RedirectResponse(f"/orders/{found['order_id']}?t={found['access_token']}", status_code=303)
 
 
+# ---------------- Short ticket links (in the ticket SMS) ----------------
+
+SHORT_CODE = re.compile(r"^[a-hjkmnp-z2-9]{10}$")  # same alphabet as supabase/shortlinks.sql
+PRIVATE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+
+
+def short_link_missing(request: Request, status_code: int = 404, detail: str | None = None):
+    title = "Too many tries" if status_code == 429 else "Ticket link not found"
+    response = render(request, "error.html", status_code, title=title,
+                      detail=detail or "This ticket link is wrong or incomplete. Check the link in your SMS, "
+                                       "or find your tickets with your phone number and M-Pesa code.",
+                      link_href="/tickets", link_text="Find my tickets")
+    response.headers.update(PRIVATE)
+    return response
+
+
+@router.get("/t/{code}")
+async def short_link(request: Request, code: str):
+    """The short link from the ticket SMS: a secret code that opens the order page."""
+    if not SHORT_CODE.match(code):
+        return short_link_missing(request)
+    try:
+        found = await db.rpc("resolve_short_code", {"p_client_ip": client_ip(request), "p_code": code}, admin=True)
+    except db.DBError as e:
+        if "TOO_MANY_LOOKUPS" not in e.message:
+            raise
+        return short_link_missing(request, 429, fmt.friendly_error(e.message))
+    if not found:
+        return short_link_missing(request)
+    return RedirectResponse(f"/orders/{found['order_id']}?t={found['access_token']}", status_code=303,
+                            headers=PRIVATE)
+
+
 # ---------------- Information pages ----------------
 
 @router.get("/terms")
@@ -251,7 +284,7 @@ async def contact(request: Request):
 @router.get("/robots.txt")
 async def robots_txt():
     lines = ["User-agent: *", "Disallow: /dashboard", "Disallow: /admin", "Disallow: /orders", "Disallow: /api",
-             "Disallow: /tickets", "Disallow: /login", "Disallow: /auth", "", f"Sitemap: {settings.app_url}/sitemap.xml"]
+             "Disallow: /tickets", "Disallow: /t/", "Disallow: /login", "Disallow: /auth", "", f"Sitemap: {settings.app_url}/sitemap.xml"]
     return PlainTextResponse("\n".join(lines) + "\n")
 
 
