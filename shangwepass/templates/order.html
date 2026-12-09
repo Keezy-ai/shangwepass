@@ -18,7 +18,7 @@
         <button class="btn btn-ghost">Didn't get it? Resend prompt</button>
       </form>
       {% if message %}<p class="small" style="margin-top:12px" role="status">{{ message }}</p>{% endif %}
-      {% if payments_mode == "mock" %}
+      {% if payments_mode == "mock" and test_payments %}
       <div class="test-box small">
         <p style="font-weight:600">Test mode: no real M-Pesa</p>
         <div class="row" style="justify-content:center;margin-top:12px">
@@ -26,6 +26,8 @@
           <form method="post" action="/orders/{{ order.id }}/simulate"><input type="hidden" name="t" value="{{ token }}"><input type="hidden" name="outcome" value="failed"><button class="btn btn-ghost">Simulate cancel</button></form>
         </div>
       </div>
+      {% elif payments_mode == "mock" %}
+      <p class="test-box small">Payments are not switched on yet, so this order can't be paid. It will be released in 15 minutes.</p>
       {% endif %}
     </div>
 

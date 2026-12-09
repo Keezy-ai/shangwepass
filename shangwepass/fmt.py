@@ -84,6 +84,7 @@ _ERRORS = {
     "BAD_QUANTITY": "Invalid ticket quantity.",
     "UNKNOWN_TICKET_TYPE": "One of the ticket types no longer exists. Refresh the page.",
     "TOO_MANY_TICKETS": "You can buy at most 50 tickets in one order.",
+    "TOO_MANY_ATTEMPTS": "Too many orders from your connection. Wait 10 minutes and try again.",
 }
 
 

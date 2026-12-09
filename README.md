@@ -56,7 +56,7 @@ must be your public https address. If a callback is lost, the order page asks Sa
 
 ## Setting up a new Supabase project
 
-1. SQL Editor: paste and run `supabase/schema.sql`, then `supabase/admin.sql` and `supabase/sales.sql`.
+1. SQL Editor: paste and run `supabase/schema.sql`, then `supabase/admin.sql`, `supabase/sales.sql` and `supabase/security.sql`.
    To make an account an admin, run the `insert into public.platform_admins` line at the top of `admin.sql`.
 2. Project Settings → Data API: expose the `public` schema.
 3. Authentication → URL Configuration: set Site URL to your `APP_URL`.

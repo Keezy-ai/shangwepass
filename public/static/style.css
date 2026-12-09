@@ -29,6 +29,7 @@ img { max-width: 100%; display: block; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 /* header / footer */
+.test-banner { background: var(--sun); color: var(--ink); text-align: center; font-size: 13px; font-weight: 600; padding: 6px 12px; }
 .site-header { position: sticky; top: 0; z-index: 20; background: rgba(251,247,240,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
 .site-header nav { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; }
 .logo { display: flex; align-items: center; gap: 8px; font: 800 20px var(--display); text-decoration: none; letter-spacing: -0.02em; }

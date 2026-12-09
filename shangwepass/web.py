@@ -23,6 +23,7 @@ templates.env.filters.update(
     local_input=fmt.to_local_input,
 )
 templates.env.globals["payments_mode"] = settings.mode
+templates.env.globals["test_payments"] = settings.allow_test_payments
 
 
 def _asset_version() -> str:
@@ -79,6 +80,11 @@ class SessionMiddleware(BaseHTTPMiddleware):
 
         response = await call_next(request)
 
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        # Order links carry a private token: never send the full URL to other sites.
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
         if CSRF not in request.cookies:
             response.set_cookie(CSRF, request.state.csrf, httponly=True, samesite="lax",
                                 secure=settings.secure_cookies, max_age=60 * 60 * 24 * 30)

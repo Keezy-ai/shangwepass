@@ -102,14 +102,18 @@ async def checkout(request: Request, slug: str):
     if not phone:
         return fail("Enter a Safaricom number like 0712 345 678.")
     try:
-        order = await db.rpc("create_order", {
+        order = await db.rpc("create_order_limited", {
+            "p_client_ip": client_ip(request),
             "p_event_id": ev["id"],
             "p_items": [{"ticket_type_id": k, "quantity": v} for k, v in picked.items()],
             "p_buyer_name": values["name"][:120],
             "p_buyer_email": values["email"][:200],
             "p_buyer_phone": phone,
-        })
+        }, admin=True)
     except db.DBError as e:
+        if e.status >= 500 and not e.code:
+            log.error("Checkout unavailable: %s", e.message)
+            return fail("Ticket sales are temporarily unavailable. Please try again shortly.")
         return fail(fmt.friendly_error(e.message))
 
     if order["status"] == "pending":
@@ -119,6 +123,12 @@ async def checkout(request: Request, slug: str):
             # Tickets stay held; the buyer can resend the prompt from the order page.
             log.error("STK push failed for %s: %s", order["order_id"], e)
     return RedirectResponse(f"/orders/{order['order_id']}?t={order['access_token']}", status_code=303)
+
+
+def client_ip(request: Request) -> str:
+    """Vercel puts the visitor's real address in x-real-ip; locally fall back to the socket."""
+    ip = request.headers.get("x-real-ip") or (request.headers.get("x-forwarded-for") or "").split(",")[0]
+    return (ip.strip() or (request.client.host if request.client else ""))[:64]
 
 
 def qr_svg(text: str) -> str:
@@ -177,7 +187,7 @@ async def retry_payment(order_id: str, t: str = Form("")):
 @router.post("/orders/{order_id}/simulate")
 async def simulate_payment(order_id: str, t: str = Form(""), outcome: str = Form("paid")):
     """Test mode only: pretend M-Pesa confirmed or declined the payment."""
-    if settings.mode != "mock":
+    if settings.mode != "mock" or not settings.allow_test_payments:
         raise HTTPException(404)
     if not await fetch_order(order_id, t):
         raise HTTPException(404)

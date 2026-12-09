@@ -16,7 +16,9 @@ router = APIRouter()
 
 
 def safe_next(value: str | None) -> str:
-    return value if value and value.startswith("/") and not value.startswith("//") else "/dashboard"
+    ok = (value and value.startswith("/") and not value.startswith(("//", "/\\"))
+          and "\\" not in value and not any(ord(c) < 32 for c in value))
+    return value if ok else "/dashboard"
 
 
 # ---------------- Sign in / sign up ----------------

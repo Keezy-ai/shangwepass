@@ -13,6 +13,9 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23f2542d'/><text x='16' y='23' font-size='19' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'>S</text></svg>">
 </head>
 <body>
+  {% if payments_mode != "production" %}
+  <div class="test-banner">Test mode: payments are {{ "simulated" if payments_mode == "mock" else "on the Safaricom sandbox" }}. Tickets bought now are not valid for entry.</div>
+  {% endif %}
   <header class="site-header">
     <nav class="wrap">
       <a href="/" class="logo"><span class="logo-mark">S</span><span>Shangwe<em>Pass</em></span></a>
