@@ -14,6 +14,12 @@
   </div>
 
   {% if message %}<p class="alert alert-ok" style="margin-bottom:16px">{{ message }}</p>{% endif %}
+  {% if t.awaiting_review %}
+  <div class="alert alert-warn" style="margin-bottom:16px">
+    <strong>{{ t.awaiting_review }} event{{ "s" if t.awaiting_review != 1 }} waiting for your approval.</strong>
+    <a href="/admin?tab=approvals" class="btn btn-ghost btn-sm" style="margin-left:8px">Review</a>
+  </div>
+  {% endif %}
   {% if t.needs_refund %}
   <div class="refunds" style="margin-bottom:16px">
     <strong>{{ t.needs_refund }} order{{ "s" if t.needs_refund != 1 }} need{{ "" if t.needs_refund != 1 else "s" }} a refund.</strong>
@@ -45,7 +51,8 @@
   </details>
 
   <div class="row between" style="margin-top:32px">
-    <div class="tabs" style="grid-template-columns:repeat(3,auto);margin:0">
+    <div class="tabs" style="grid-template-columns:repeat(4,auto);margin:0">
+      <a href="/admin?tab=approvals" class="{{ 'on' if tab == 'approvals' }}">Approvals ({{ d.review|length }})</a>
       <a href="/admin?tab=events" class="{{ 'on' if tab == 'events' }}">Events ({{ d.events|length }})</a>
       <a href="/admin?tab=organizers" class="{{ 'on' if tab == 'organizers' }}">Organizers ({{ d.organizers|length }})</a>
       <a href="/admin?tab=orders" class="{{ 'on' if tab == 'orders' }}">Orders ({{ d.orders|length }})</a>
@@ -58,6 +65,39 @@
     </form>
   </div>
 
+  {% if tab == "approvals" %}
+  <div class="stack" style="margin-top:16px">
+    {% for e in d.review %}
+    <div class="card card-pad">
+      <div class="row between" style="align-items:flex-start">
+        <div>
+          <p class="eyebrow">Waiting for approval</p>
+          <h2 style="font-size:24px;margin-top:4px">{{ e.title }}</h2>
+          <p class="muted">{{ e.starts_at|event_date }}{% if e.venue or e.city %} · {{ [e.venue, e.city]|select|join(", ") }}{% endif %}</p>
+          <p class="small" style="margin-top:4px">By <strong>{{ e.organizer_email }}</strong></p>
+        </div>
+        <a href="/e/{{ e.slug }}" target="_blank" class="small" style="color:var(--flame)">Open event page ↗</a>
+      </div>
+      {% if e.description %}<p class="description small" style="margin-top:12px">{{ e.description|truncate(600) }}</p>{% endif %}
+      <table style="margin-top:12px">
+        <thead><tr><th>Ticket</th><th class="num">Price</th><th class="num">Available</th></tr></thead>
+        <tbody>{% for tt in e.ticket_types %}<tr><td>{{ tt.name }}</td><td class="num">{{ tt.price_kes|kes }}</td><td class="num">{{ tt.quantity }}</td></tr>
+        {% else %}<tr><td colspan="3" class="muted">No ticket types yet.</td></tr>{% endfor %}</tbody>
+      </table>
+      <div class="row" style="margin-top:16px;align-items:flex-start">
+        <form method="post" action="/admin/events/{{ e.id }}/review">{{ csrf_field() }}
+          <input type="hidden" name="decision" value="approved"><button class="btn btn-primary">Approve: put on sale</button></form>
+        <form method="post" action="/admin/events/{{ e.id }}/review" class="row" style="flex:1;min-width:260px">{{ csrf_field() }}
+          <input type="hidden" name="decision" value="rejected">
+          <input class="input" name="note" maxlength="500" required placeholder="Reason for the organizer, e.g. ticket prices look wrong" style="flex:1">
+          <button class="btn btn-ghost btn-danger">Reject</button></form>
+      </div>
+    </div>
+    {% else %}
+    <div class="card empty">Nothing to approve. New events from organizers will appear here.</div>
+    {% endfor %}
+  </div>
+  {% else %}
   <div class="card table-wrap" style="margin-top:16px">
   {% if tab == "events" %}
     <table>
@@ -67,7 +107,8 @@
         <tr>
           <td><a href="/e/{{ e.slug }}" style="font-weight:600">{{ e.title }}</a><p class="muted">{{ e.starts_at|event_date }}{% if e.city %} · {{ e.city }}{% endif %}</p></td>
           <td class="small">{{ e.organizer_email or "—" }}</td>
-          <td><span class="pill pill-{{ e.status }}">{{ e.status }}</span></td>
+          <td><span class="pill pill-{{ e.status }}">{{ e.status }}</span>
+            {% if e.review_status == "pending" %}<span class="pill pill-pending">awaiting approval</span>{% elif e.review_status == "rejected" %}<span class="pill pill-needs_refund">rejected</span>{% endif %}</td>
           <td class="num">{{ e.sold }} / {{ e.capacity }}</td>
           <td class="num" style="font-weight:600">{{ e.revenue|money }}</td>
           <td class="num">
@@ -127,5 +168,6 @@
     <p class="small muted" style="padding:12px 16px">Showing the latest 100 orders.</p>
   {% endif %}
   </div>
+  {% endif %}
 </div>
 {% endblock %}

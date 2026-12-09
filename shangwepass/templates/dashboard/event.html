@@ -7,7 +7,7 @@
 
   <div class="row between" style="align-items:flex-start">
     <div>
-      <div class="row"><span class="pill pill-{{ ev.status }}">{{ ev.status }}</span><span class="muted small">{{ ev.starts_at|event_date }}</span></div>
+      <div class="row">{% if ev.status == "published" and ev.review_status == "pending" %}<span class="pill pill-pending">awaiting approval</span>{% elif ev.review_status == "rejected" and ev.status == "draft" %}<span class="pill pill-needs_refund">not approved</span>{% else %}<span class="pill pill-{{ ev.status }}">{{ ev.status }}</span>{% endif %}<span class="muted small">{{ ev.starts_at|event_date }}</span></div>
       <h1 style="margin-top:8px;font-size:32px">{{ ev.title }}</h1>
       <a href="/e/{{ ev.slug }}" target="_blank" class="small" style="color:var(--flame)">{{ "View public page" if ev.status == "published" else "Preview page" }} ↗</a>
     </div>
@@ -19,14 +19,17 @@
 
   <div class="card card-pad row between">
     <p class="muted small" style="max-width:520px">
-      {% if ev.status == "draft" %}Draft: only you can see this event. Publish it to start selling.
+      {% if ev.review_status == "rejected" and ev.status == "draft" %}<strong style="color:var(--flame-dark)">Not approved.</strong>
+        {% if ev.review_note %}ShangwePass says: “{{ ev.review_note }}”.{% endif %} Fix the details below, then click Publish to send it for review again.
+      {% elif ev.status == "draft" %}Draft: only you can see this event. Publish it to send it to ShangwePass for approval.
+      {% elif ev.status == "published" and ev.review_status == "pending" %}<strong>Waiting for approval.</strong> ShangwePass checks every new event before it goes on sale, usually within a day. Only you can see it until then.
       {% elif ev.status == "published" %}Live: anyone with the link can buy tickets.
       {% else %}Cancelled: sales are closed. Refund paid buyers via M-Pesa.{% endif %}
     </p>
     <div class="row">
       {% if ev.status != "published" %}
         <form method="post" action="/dashboard/events/{{ ev.id }}/status">{{ csrf_field() }}<input type="hidden" name="status" value="published">
-          <button class="btn btn-primary">{{ "Re-open sales" if ev.status == "cancelled" else "Publish" }}</button></form>
+          <button class="btn btn-primary">{{ "Re-open sales" if ev.status == "cancelled" else ("Publish again" if ev.review_status == "rejected" else "Publish") }}</button></form>
       {% else %}
         <form method="post" action="/dashboard/events/{{ ev.id }}/status" onsubmit="return confirm('Hide this event and pause sales?')">{{ csrf_field() }}<input type="hidden" name="status" value="draft">
           <button class="btn btn-ghost">Unpublish</button></form>

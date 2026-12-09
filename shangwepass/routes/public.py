@@ -21,7 +21,7 @@ router = APIRouter()
 log = logging.getLogger("shangwepass")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
-EVENT_FIELDS = ("id,slug,title,description,venue,city,starts_at,ends_at,cover_url,status,"
+EVENT_FIELDS = ("id,slug,title,description,venue,city,starts_at,ends_at,cover_url,status,review_status,"
                 "ticket_types(id,name,description,price_kes,quantity,sold,max_per_order,sales_end_at,sort_order)")
 
 

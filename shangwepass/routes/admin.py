@@ -21,7 +21,7 @@ async def require_admin(request: Request) -> tuple[dict, str]:
 
 
 @router.get("/admin")
-async def admin_home(request: Request, tab: str = "events", q: str = "", msg: str = ""):
+async def admin_home(request: Request, tab: str = "", q: str = "", msg: str = ""):
     _, token = await require_admin(request)
     data = await db.rpc("admin_overview", {}, token)
     q = q.strip().lower()
@@ -45,8 +45,12 @@ async def admin_home(request: Request, tab: str = "events", q: str = "", msg: st
         "shortcode": settings.mpesa_shortcode, "party_b": settings.mpesa_party_b,
         "callback": f"{settings.app_url}/api/mpesa/callback",
     }
-    messages = {"hidden": "Event hidden from the public.", "published": "Event is live again."}
-    return render(request, "admin.html", d=data, tab=tab if tab in ("events", "organizers", "orders") else "events",
+    messages = {"hidden": "Event hidden from the public.", "published": "Event is live again.",
+                "approved": "Event approved: it's now on sale.", "rejected": "Event rejected. The organizer can see your note."}
+    data["review"] = [e for e in data["events"] if e["status"] == "published" and e["review_status"] == "pending"]
+    if tab not in ("approvals", "events", "organizers", "orders"):
+        tab = "approvals" if data["review"] else "events"
+    return render(request, "admin.html", d=data, tab=tab,
                   q=q, message=messages.get(msg), setup=setup)
 
 
@@ -59,3 +63,14 @@ async def admin_event_status(request: Request, event_id: str):
     await db.rpc("admin_set_event_status", {"p_event_id": event_id, "p_status": status}, token)
     return RedirectResponse(f"/admin?tab=events&msg={'published' if status == 'published' else 'hidden'}",
                             status_code=303)
+
+
+@router.post("/admin/events/{event_id}/review")
+async def admin_review(request: Request, event_id: str):
+    _, token = await require_admin(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    decision = "approved" if form.get("decision") == "approved" else "rejected"
+    await db.rpc("admin_review_event", {"p_event_id": event_id, "p_decision": decision,
+                                        "p_note": str(form.get("note", ""))[:500]}, token)
+    return RedirectResponse(f"/admin?tab=approvals&msg={decision}", status_code=303)

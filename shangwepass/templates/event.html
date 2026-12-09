@@ -5,7 +5,9 @@
 {% block content %}
 {% set place = [ev.venue, ev.city]|select|join(", ") %}
 <div class="wrap" style="padding-top:32px;padding-bottom:48px">
-  {% if ev.status == "draft" %}
+  {% if ev.status == "published" and ev.review_status != "approved" %}
+    <p class="alert alert-warn" style="margin-bottom:16px">Preview: this event is waiting for ShangwePass approval. Only you can see it, and tickets go on sale once it's approved.</p>
+  {% elif ev.status == "draft" %}
     <p class="alert alert-warn" style="margin-bottom:16px">Preview: this event is a draft and only you can see it. Publish it from your dashboard to start selling.</p>
   {% endif %}
   {{ cover(ev, "ratio-21-9") }}
@@ -30,7 +32,7 @@
       {% elif not ev.ticket_types %}
         <div class="card card-pad"><h2>Tickets coming soon</h2><p class="muted" style="margin-top:6px">The organizer hasn't added tickets yet.</p></div>
       {% else %}
-      {% set can_buy = ev.status == "published" %}
+      {% set can_buy = ev.status == "published" and ev.review_status == "approved" %}
       <form method="post" action="/e/{{ ev.slug }}/checkout" class="card" id="checkout" style="overflow:hidden">
         <div class="picker-head"><h2 style="font-size:20px">Tickets</h2></div>
         {% for t in ev.ticket_types %}

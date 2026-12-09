@@ -30,7 +30,7 @@
         {% for e in events %}
         <tr>
           <td><a href="/dashboard/events/{{ e.id }}" style="font-weight:600">{{ e.title }}</a><p class="muted">{{ e.starts_at|event_date }}</p></td>
-          <td><span class="pill pill-{{ e.status }}">{{ e.status }}</span></td>
+          <td>{% if e.status == "published" and e.review_status == "pending" %}<span class="pill pill-pending">awaiting approval</span>{% elif e.review_status == "rejected" and e.status == "draft" %}<span class="pill pill-needs_refund">not approved</span>{% else %}<span class="pill pill-{{ e.status }}">{{ e.status }}</span>{% endif %}</td>
           <td class="num">{{ e.sold }} / {{ e.capacity }}<p class="muted small">{{ e.orders }} order{{ "s" if e.orders != 1 }}</p></td>
           <td class="num" style="font-weight:600">{{ e.revenue|money }}</td>
         </tr>

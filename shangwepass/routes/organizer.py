@@ -102,7 +102,7 @@ async def auth_session(request: Request):
 async def dashboard(request: Request):
     user, token = require_user(request)
     events, _ = await db.select("events", {
-        "select": "id,slug,title,starts_at,status,ticket_types(quantity)",
+        "select": "id,slug,title,starts_at,status,review_status,ticket_types(quantity)",
         "organizer_id": f"eq.{user['id']}", "order": "starts_at.desc",
     }, token)
     sales = await db.rpc("organizer_sales", {}, token)
@@ -179,7 +179,7 @@ async def own_event(request: Request, event_id: str) -> tuple[dict, str]:
     try:
         ev = await db.select_one("events", {
             "id": f"eq.{event_id}",
-            "select": "id,slug,title,description,venue,city,starts_at,ends_at,cover_url,status,organizer_id",
+            "select": "id,slug,title,description,venue,city,starts_at,ends_at,cover_url,status,organizer_id,review_status,review_note",
         }, token)
     except db.DBError:
         ev = None
