@@ -37,6 +37,11 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
     data = await db.rpc("admin_overview", {}, token)
     pay = await db.rpc("admin_payouts", {}, token)
     ver = await db.rpc("admin_verifications", {}, token)
+    try:
+        flags = await db.rpc("admin_fraud_flags", {}, token)
+    except db.DBError:  # fraud.sql not applied yet
+        flags = None
+    alert_count = sum(len(v) for v in (flags or {}).values())
     q = q.strip().lower()
     if q:
         def hit(row: dict, *keys: str) -> bool:
@@ -70,7 +75,7 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
               "sms_wait": "Not sent: this order got an SMS less than a minute ago, or isn't paid. Wait a minute and try again.",
               "sms_failed": "The SMS couldn't be sent. The reason is shown on the order."}
     data["review"] = [e for e in data["events"] if e["status"] == "published" and e["review_status"] == "pending"]
-    if tab not in ("approvals", "events", "organizers", "orders", "payouts", "verify"):
+    if tab not in ("approvals", "events", "organizers", "orders", "payouts", "verify", "alerts"):
         tab = "approvals" if data["review"] else "events"
     checks = {
         "missing": ("bad", "The Daraja Consumer Key or Secret isn't saved in Vercel."),
@@ -89,7 +94,8 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
             ver[key] = [v for v in ver[key] if hit(v, "email", "legal_name", "org_name")]
     return render(request, "admin.html", status_code, d=data, tab=tab, q=q, message=messages.get(msg),
                   error=errors.get(msg), setup=setup, mcheck=checks.get(mcheck), pay=pay, pay_error=pay_error, pay_form=pay_form or {},
-                  ver=ver, verify_error=verify_error, verify_form=verify_form or {})
+                  ver=ver, verify_error=verify_error, verify_form=verify_form or {}, flags=flags,
+                  alert_count=alert_count)
 
 
 @router.post("/admin/payouts")

@@ -123,7 +123,8 @@
       (r.result === "ok" && r.typed ? `<p class="scan-id">Typed code, not a live QR: check their ID says ${esc(r.holder_name)}.</p>` :
         r.result === "ok" ? `<p class="small" style="margin-top:6px">Live QR. If anything looks wrong, ask for ID.</p>` : "") +
       (notes[r.result] ? `<p class="small" style="margin-top:6px">${notes[r.result]}</p>` : "") +
-      (r.checked_in_time ? `<p class="small">${r.result === "ok" ? "Checked in at" : "This ticket was already scanned at"} ${esc(r.checked_in_time)}</p>` : "") +
+      (r.checked_in_time ? `<p class="small">${r.result === "ok" ? "Checked in at" : "This ticket was already scanned at"} ${esc(r.checked_in_time)}${r.checked_in_by ? " by " + esc(r.checked_in_by) : ""}</p>` : "") +
+      (r.repeat_tries > 1 ? `<p class="small">Tried ${esc(r.repeat_tries)} times since it was used. The organizer can see this.</p>` : "") +
       (maybeOurs ? `<p class="small">The connection dropped during this scan, so this may be the same scan going through. Let in only if that time is just now and the holder's name matches.</p>` : "") +
       (r.code ? `<p class="mono small" style="opacity:.8;margin-top:4px">${esc(r.code)}</p>` : "") +
       (r.message ? `<p class="small">${esc(r.message)}</p>` : ""));

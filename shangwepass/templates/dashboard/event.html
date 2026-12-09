@@ -170,6 +170,43 @@
     <p class="muted small" style="margin-top:8px">They need a ShangwePass account first (Sell tickets → Create account). Then they sign in and tap <strong>Open scanner</strong>.</p>
   </section>
 
+  {% if gate and gate.recent %}
+  <section id="gate">
+    <h2 style="font-size:24px">Gate log</h2>
+    <p class="muted small" style="margin-top:4px">Every scan at the entrance, by whom. Watch for staff who type many codes by hand, and for tickets tried again after they were used.</p>
+    {% if gate.repeats %}
+    <div class="refunds" style="margin-top:12px">
+      <strong>{{ gate.repeats|length }} used ticket{{ "s" if gate.repeats|length != 1 }} tried again.</strong>
+      <span class="muted">Someone may have shared or copied these tickets, or staff may be re-using them.</span>
+      <div class="table-wrap" style="margin-top:8px"><table class="table small">
+        <thead><tr><th>Ticket</th><th>Holder</th><th>Let in by</th><th>Tried again</th><th>Last try by</th></tr></thead>
+        <tbody>{% for r in gate.repeats %}<tr>
+          <td class="mono">{{ r.code }}</td><td>{{ r.holder_name }}</td>
+          <td>{{ r.checked_in_by or "?" }}<br><span class="muted">{{ r.checked_in_at|time_only }}</span></td>
+          <td>{{ r.tries }}×</td><td>{{ r.last_try_by }}<br><span class="muted">{{ r.last_try|time_only }}</span></td>
+        </tr>{% endfor %}</tbody></table></div>
+    </div>
+    {% endif %}
+    <div class="table-wrap card" style="margin-top:12px"><table class="table small">
+      <thead><tr><th>Staff</th><th>Let in</th><th>Typed by hand</th><th>Turned away</th><th>Last scan</th></tr></thead>
+      <tbody>{% for m in gate.staff %}<tr>
+        <td>{{ m.email }}</td><td>{{ m.admitted }}</td>
+        <td>{{ m.typed }}{% if m.admitted >= 10 and m.typed * 100 >= m.admitted * 30 %} <span class="pill pill-needs_refund">High</span>{% endif %}</td>
+        <td>{{ m.refused }}</td><td>{{ m.last_at|time_only }}</td>
+      </tr>{% endfor %}</tbody></table></div>
+    <details style="margin-top:12px"><summary class="small" style="cursor:pointer">Last {{ gate.recent|length }} scans</summary>
+      <div class="table-wrap card" style="margin-top:8px"><table class="table small">
+        <thead><tr><th>Time</th><th>Staff</th><th>Ticket</th><th>Result</th></tr></thead>
+        <tbody>{% for a in gate.recent %}<tr>
+          <td>{{ a.at|time_only }}</td><td>{{ a.email }}</td>
+          <td><span class="mono">{{ a.code or "—" }}</span>{% if a.holder_name %}<br><span class="muted">{{ a.holder_name }}</span>{% endif %}</td>
+          <td>{{ {"ok": "Let in", "already_checked_in": "Already used", "not_found": "Invalid", "wrong_event": "Other event",
+                  "transferred": "Sent to someone else", "old_qr": "Old screenshot"}.get(a.result, a.result) }}{% if a.typed and a.result == "ok" %} (typed){% endif %}</td>
+        </tr>{% endfor %}</tbody></table></div>
+    </details>
+  </section>
+  {% endif %}
+
   <section id="promos">
     <h2 style="font-size:24px">Promo codes</h2>
     <p class="muted small" style="margin-top:4px">Give buyers a discount with a code. The discount comes off the order total, so the buyer pays less on M-Pesa and your sales show what they paid.</p>

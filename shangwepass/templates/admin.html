@@ -28,6 +28,12 @@
     <a href="/admin?tab=verify" class="btn btn-ghost btn-sm" style="margin-left:8px">Review</a>
   </div>
   {% endif %}
+  {% if alert_count and tab != "alerts" %}
+  <div class="alert alert-warn" style="margin-bottom:16px">
+    <strong>{{ alert_count }} possible fraud alert{{ "s" if alert_count != 1 }}.</strong>
+    <a href="/admin?tab=alerts" class="btn btn-ghost btn-sm" style="margin-left:8px">Look</a>
+  </div>
+  {% endif %}
   {% if t.needs_refund %}
   <div class="refunds" style="margin-bottom:16px">
     <strong>{{ t.needs_refund }} order{{ "s" if t.needs_refund != 1 }} need{{ "" if t.needs_refund != 1 else "s" }} a refund.</strong>
@@ -68,13 +74,14 @@
   </details>
 
   <div class="row between" style="margin-top:32px">
-    <div class="tabs" style="grid-template-columns:repeat(6,auto);margin:0">
+    <div class="tabs" style="grid-template-columns:repeat(7,auto);margin:0">
       <a href="/admin?tab=approvals" class="{{ 'on' if tab == 'approvals' }}">Approvals ({{ d.review|length }})</a>
       <a href="/admin?tab=events" class="{{ 'on' if tab == 'events' }}">Events ({{ d.events|length }})</a>
       <a href="/admin?tab=organizers" class="{{ 'on' if tab == 'organizers' }}">Organizers ({{ d.organizers|length }})</a>
       <a href="/admin?tab=orders" class="{{ 'on' if tab == 'orders' }}">Orders ({{ d.orders|length }})</a>
       <a href="/admin?tab=payouts" class="{{ 'on' if tab == 'payouts' }}">Payouts{% if pay.totals.due_now %} ({{ pay.totals.due_now|money }} due){% endif %}</a>
       <a href="/admin?tab=verify" class="{{ 'on' if tab == 'verify' }}">Verify ({{ ver.pending|length }})</a>
+      <a href="/admin?tab=alerts" class="{{ 'on' if tab == 'alerts' }}">Alerts{% if alert_count %} ({{ alert_count }}){% endif %}</a>
     </div>
     <form method="get" action="/admin" class="row">
       <input type="hidden" name="tab" value="{{ tab }}">
@@ -186,6 +193,50 @@
       </tbody>
     </table>
   </div>
+  {% elif tab == "alerts" %}
+  <div class="stack" style="margin-top:16px">
+    {% if not flags %}
+      <div class="card card-pad muted">Alerts aren't switched on yet: run supabase/fraud.sql.</div>
+    {% elif not alert_count %}
+      <div class="card card-pad"><strong>Nothing suspicious right now.</strong>
+        <p class="muted small" style="margin-top:4px">This page checks for touts, scam patterns and gate fraud. An alert isn't proof: look at the details before acting.</p></div>
+    {% endif %}
+    {% macro block(title, why, rows, cols) %}
+      {% if rows %}
+      <div class="card">
+        <div class="card-pad"><h2 style="font-size:18px;font-family:var(--sans)">{{ title }} ({{ rows|length }})</h2>
+          <p class="muted small" style="margin-top:4px">{{ why }}</p></div>
+        <div class="table-wrap"><table>
+          <thead><tr>{% for label, key in cols %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+          <tbody>{% for r in rows %}<tr>{% for label, key in cols %}<td>
+            {%- if key == "event" %}<a href="/e/{{ r.slug }}">{{ r.event }}</a>
+            {%- elif key == "phone" %}<span class="mono">{{ "0" ~ r.phone[3:] if r.phone else "—" }}</span>
+            {%- elif key in ("last_at",) %}{{ r[key]|event_date }}
+            {%- elif key == "code" %}<span class="mono">{{ r.code }}</span>
+            {%- else %}{{ r[key] }}{% endif -%}
+          </td>{% endfor %}</tr>{% endfor %}</tbody>
+        </table></div>
+      </div>
+      {% endif %}
+    {% endmacro %}
+    {% if flags %}
+    {{ block("Bulk buyers", "One phone number holding 10 or more tickets for one event in the last 90 days. Could be a tout, or a group organizer: check before acting.",
+             flags.bulk_buyers, [("Phone", "phone"), ("Name", "name"), ("Event", "event"), ("Tickets", "tickets"), ("Orders", "orders")]) }}
+    {{ block("Buying for many events", "One phone number paid for 4 or more different events in 30 days.",
+             flags.many_events, [("Phone", "phone"), ("Name", "name"), ("Events", "events"), ("Orders", "orders")]) }}
+    {{ block("Many failed payments", "5 or more failed or abandoned M-Pesa payments from one phone in 24 hours: prompt spam or someone trying a phone that isn't theirs.",
+             flags.failed_payments, [("Phone", "phone"), ("Name", "name"), ("Failed", "failed"), ("Last try", "last_at")]) }}
+    {{ block("Tickets passed on many times", "Tickets sent on 3 or more times: usually resold.",
+             flags.resold, [("Ticket", "code"), ("Holder now", "holder_name"), ("Phone", "phone"), ("Times sent", "times"), ("Event", "event")]) }}
+    {{ block("Many typed entries", "Gate staff who let in 10+ people by typing codes, 30% or more of their entries. Typed codes skip the live QR check, so ask why.",
+             flags.typed_entries, [("Staff", "email"), ("Event", "event"), ("Typed", "typed"), ("Let in", "admitted")]) }}
+    {{ block("Used tickets tried again", "Tickets shown at the gate again after they were used: shared or copied tickets.",
+             flags.repeat_scans, [("Ticket", "code"), ("Holder", "holder_name"), ("Event", "event"), ("Tries", "tries"), ("Last try", "last_at")]) }}
+    {{ block("Fake tickets at the gate", "5 or more invalid, screenshot or sent-on tickets shown at one event: fake tickets may be on sale.",
+             flags.fake_tickets, [("Event", "event"), ("Total", "attempts"), ("Invalid", "invalid"), ("Screenshots", "screenshots"), ("Sent on", "sent_on")]) }}
+    {% endif %}
+  </div>
+
   {% elif tab == "payouts" %}
   {% set pt = pay.totals %}
   <div class="stats" style="margin-top:16px">
