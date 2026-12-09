@@ -8,7 +8,7 @@ from fastapi.responses import RedirectResponse
 
 import logging
 
-from .. import db, mpesa
+from .. import db, fmt, mpesa
 from ..config import settings
 from ..web import check_csrf, render, require_user
 
@@ -25,8 +25,14 @@ async def require_admin(request: Request) -> tuple[dict, str]:
 
 @router.get("/admin")
 async def admin_home(request: Request, tab: str = "", q: str = "", msg: str = "", mcheck: str = ""):
+    return await admin_page(request, tab, q, msg, mcheck)
+
+
+async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = "", mcheck: str = "",
+                     status_code: int = 200, pay_error: str = "", pay_form: dict | None = None):
     _, token = await require_admin(request)
     data = await db.rpc("admin_overview", {}, token)
+    pay = await db.rpc("admin_payouts", {}, token)
     q = q.strip().lower()
     if q:
         def hit(row: dict, *keys: str) -> bool:
@@ -49,9 +55,11 @@ async def admin_home(request: Request, tab: str = "", q: str = "", msg: str = ""
         "callback": f"{settings.app_url}/api/mpesa/callback",
     }
     messages = {"hidden": "Event hidden from the public.", "published": "Event is live again.",
-                "approved": "Event approved: it's now on sale.", "rejected": "Event rejected. The organizer can see your note."}
+                "approved": "Event approved: it's now on sale.", "rejected": "Event rejected. The organizer can see your note.",
+                "paid": "Payout recorded. The organizer can see it on their Earnings page.",
+                "unpaid": "Payout removed."}
     data["review"] = [e for e in data["events"] if e["status"] == "published" and e["review_status"] == "pending"]
-    if tab not in ("approvals", "events", "organizers", "orders"):
+    if tab not in ("approvals", "events", "organizers", "orders", "payouts"):
         tab = "approvals" if data["review"] else "events"
     checks = {
         "missing": ("bad", "The Daraja Consumer Key or Secret isn't saved in Vercel."),
@@ -61,8 +69,47 @@ async def admin_home(request: Request, tab: str = "", q: str = "", msg: str = ""
         "none": ("bad", "Safaricom rejected your keys on both the test and live systems. "
                         "Re-copy the Consumer Key and Secret from the same app on Daraja."),
     }
-    return render(request, "admin.html", d=data, tab=tab, q=q, message=messages.get(msg), setup=setup,
-                  mcheck=checks.get(mcheck))
+    if q:
+        pay["organizers"] = [o for o in pay["organizers"] if q in str(o.get("email") or "").lower()]
+        pay["payouts"] = [p for p in pay["payouts"] if q in str(p.get("email") or "").lower()
+                          or q in str(p.get("reference") or "").lower()]
+    return render(request, "admin.html", status_code, d=data, tab=tab, q=q, message=messages.get(msg),
+                  setup=setup, mcheck=checks.get(mcheck), pay=pay, pay_error=pay_error, pay_form=pay_form or {})
+
+
+@router.post("/admin/payouts")
+async def admin_record_payout(request: Request):
+    _, token = await require_admin(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    organizer = str(form.get("organizer_id", ""))
+    method = form.get("method") if form.get("method") in ("mpesa", "bank", "other") else "mpesa"
+    reference = str(form.get("reference", "")).strip()[:100]
+    note = str(form.get("note", "")).strip()[:500]
+    typed = {"organizer_id": organizer, "amount": str(form.get("amount", "")), "method": method,
+             "reference": reference, "note": note}
+    try:
+        amount = int(str(form.get("amount", "")).replace(",", "").strip())
+    except ValueError:
+        amount = 0
+    try:
+        await db.rpc("admin_record_payout", {"p_organizer_id": organizer, "p_amount": amount, "p_method": method,
+                                             "p_reference": reference, "p_note": note or None}, token)
+    except db.DBError as e:
+        error = fmt.friendly_error(e.message)
+        if error.startswith("Something went wrong"):
+            error = "Couldn't record that payout. Check the details and try again."
+        return await admin_page(request, tab="payouts", status_code=400, pay_error=error, pay_form=typed)
+    return RedirectResponse("/admin?tab=payouts&msg=paid", status_code=303)
+
+
+@router.post("/admin/payouts/{payout_id}/delete")
+async def admin_delete_payout(request: Request, payout_id: str):
+    _, token = await require_admin(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    await db.rpc("admin_delete_payout", {"p_id": payout_id}, token)
+    return RedirectResponse("/admin?tab=payouts&msg=unpaid", status_code=303)
 
 
 @router.post("/admin/mpesa/check")

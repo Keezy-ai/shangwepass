@@ -57,11 +57,12 @@
   </details>
 
   <div class="row between" style="margin-top:32px">
-    <div class="tabs" style="grid-template-columns:repeat(4,auto);margin:0">
+    <div class="tabs" style="grid-template-columns:repeat(5,auto);margin:0">
       <a href="/admin?tab=approvals" class="{{ 'on' if tab == 'approvals' }}">Approvals ({{ d.review|length }})</a>
       <a href="/admin?tab=events" class="{{ 'on' if tab == 'events' }}">Events ({{ d.events|length }})</a>
       <a href="/admin?tab=organizers" class="{{ 'on' if tab == 'organizers' }}">Organizers ({{ d.organizers|length }})</a>
       <a href="/admin?tab=orders" class="{{ 'on' if tab == 'orders' }}">Orders ({{ d.orders|length }})</a>
+      <a href="/admin?tab=payouts" class="{{ 'on' if tab == 'payouts' }}">Payouts{% if pay.totals.due_now %} ({{ pay.totals.due_now|money }} due){% endif %}</a>
     </div>
     <form method="get" action="/admin" class="row">
       <input type="hidden" name="tab" value="{{ tab }}">
@@ -102,6 +103,80 @@
     {% else %}
     <div class="card empty">Nothing to approve. New events from organizers will appear here.</div>
     {% endfor %}
+  </div>
+  {% elif tab == "payouts" %}
+  {% set pt = pay.totals %}
+  <div class="stats" style="margin-top:16px">
+    <div class="card stat"><p class="label">Your fees ({{ pay.commission_percent|pct }}%)</p><p class="v">{{ pt.fees|money }}</p><p class="small muted">of {{ pt.gross|money }} ticket sales</p></div>
+    <div class="card stat"><p class="label">Due now</p><p class="v" style="color:var(--flame)">{{ pt.due_now|money }}</p><p class="small muted">to organizers of ended events</p></div>
+    <div class="card stat"><p class="label">Owed in total</p><p class="v">{{ pt.owed_total|money }}</p><p class="small muted">includes upcoming events</p></div>
+    <div class="card stat"><p class="label">Paid out</p><p class="v">{{ pt.paid_out|money }}</p><p class="small muted">all time</p></div>
+  </div>
+  <p class="small muted" style="margin-top:8px">An event's money becomes due once it ends (its end time, or 12 hours after it starts). Send the money from your M-Pesa or bank, then record it here with the reference.</p>
+  {% if pay_error %}<p class="alert alert-error" style="margin-top:12px">{{ pay_error }}</p>{% endif %}
+  <div class="stack" style="margin-top:16px">
+    {% for o in pay.organizers %}
+    <div class="card card-pad">
+      <div class="row between" style="align-items:flex-start">
+        <div>
+          <strong>{{ o.email or "deleted account" }}</strong>
+          <p class="small muted">Sales {{ o.gross|money }} · fee {{ o.fee|money }} · earned {{ o.net|money }} · paid {{ o.paid_out|money }}{% if o.upcoming %} · {{ o.upcoming|money }} from upcoming events{% endif %}</p>
+          <p class="small" style="margin-top:4px">{% if o.mpesa_phone or o.notes %}Send to: {% if o.mpesa_phone %}<span class="mono">M-Pesa {{ o.mpesa_phone }}</span>{% if o.account_name %} ({{ o.account_name }}){% endif %}{% endif %}{% if o.notes %}<br><span class="muted">{{ o.notes }}</span>{% endif %}{% else %}<span style="color:var(--flame-dark)">No payout details yet. Ask the organizer to add them under Earnings &amp; payouts.</span>{% endif %}</p>
+        </div>
+        <div class="num">
+          <p class="label small muted">Due now</p>
+          <p style="font:700 22px var(--display);{{ 'color:var(--flame)' if o.due_now > 0 }}">{{ ([o.due_now, 0]|max)|money }}</p>
+          {% if o.due_now < 0 %}<p class="small" style="color:var(--flame-dark)">Overpaid by {{ (-o.due_now)|money }}</p>{% endif %}
+        </div>
+      </div>
+      <details style="margin-top:8px"{% if pay_form.organizer_id == o.organizer_id %} open{% endif %}>
+        <summary class="small" style="cursor:pointer">Events and record a payout</summary>
+        <table style="margin-top:8px">
+          <thead><tr><th>Event</th><th class="num">Sales</th><th class="num">Fee</th><th class="num">Organizer gets</th></tr></thead>
+          <tbody>{% for e in o.events %}<tr><td>{{ e.title }}<p class="muted small">{{ e.starts_at|event_date }}{% if not e.ended %} · upcoming{% endif %}</p></td>
+            <td class="num">{{ e.gross|money }}</td><td class="num muted">{{ e.fee|money }}</td><td class="num">{{ e.net|money }}</td></tr>
+          {% else %}<tr><td colspan="4" class="muted">No events.</td></tr>{% endfor %}</tbody>
+        </table>
+        {% set pf = pay_form if pay_form.organizer_id == o.organizer_id else {} %}
+        <form method="post" action="/admin/payouts" class="row" style="margin-top:12px;flex-wrap:wrap;align-items:flex-end"
+              onsubmit="return confirm('Record this payout to {{ o.email }}? Only do this after the money has been sent.')">{{ csrf_field() }}
+          <input type="hidden" name="organizer_id" value="{{ o.organizer_id }}">
+          <div><label class="small" for="amt-{{ loop.index }}">Amount (KES)</label>
+            <input class="input" id="amt-{{ loop.index }}" name="amount" inputmode="numeric" required style="width:120px" value="{{ pf.amount or ([o.due_now, 0]|max or '') }}"></div>
+          <div><label class="small" for="m-{{ loop.index }}">Method</label>
+            <select class="input" id="m-{{ loop.index }}" name="method">{% for k, v in [("mpesa", "M-Pesa"), ("bank", "Bank"), ("other", "Other")] %}<option value="{{ k }}"{% if pf.method == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+          <div><label class="small" for="ref-{{ loop.index }}">Reference</label>
+            <input class="input" id="ref-{{ loop.index }}" name="reference" required maxlength="100" placeholder="M-Pesa code, e.g. QK12ABC345" style="width:200px" value="{{ pf.reference or '' }}"></div>
+          <div style="flex:1;min-width:160px"><label class="small" for="note-{{ loop.index }}">Note (optional)</label>
+            <input class="input" id="note-{{ loop.index }}" name="note" maxlength="500" value="{{ pf.note or '' }}"></div>
+          <button class="btn btn-primary">Record payout</button>
+        </form>
+      </details>
+    </div>
+    {% else %}
+    <div class="card empty">No organizer has sales yet{% if q %} matching “{{ q }}”{% endif %}.</div>
+    {% endfor %}
+  </div>
+  <h2 style="font-size:20px;margin-top:32px">Payout history</h2>
+  <div class="card table-wrap" style="margin-top:12px">
+    <table>
+      <thead><tr><th>Date</th><th>Organizer</th><th>Method</th><th>Reference</th><th class="num">Amount</th><th></th></tr></thead>
+      <tbody>
+      {% for p in pay.payouts %}
+        <tr>
+          <td class="small">{{ p.paid_at|event_date }}</td>
+          <td class="small">{{ p.email }}{% if p.note %}<p class="muted">{{ p.note }}</p>{% endif %}</td>
+          <td>{{ {"mpesa": "M-Pesa", "bank": "Bank", "other": "Other"}[p.method] }}</td>
+          <td class="mono small">{{ p.reference }}</td>
+          <td class="num" style="font-weight:600">{{ p.amount|money }}</td>
+          <td class="num"><form method="post" action="/admin/payouts/{{ p.id }}/delete" onsubmit="return confirm('Remove this payout record? Use this only if it was entered by mistake.')">{{ csrf_field() }}
+            <button class="btn btn-ghost btn-sm btn-danger">Undo</button></form></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="empty">No payouts recorded yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
   </div>
   {% else %}
   <div class="card table-wrap" style="margin-top:16px">

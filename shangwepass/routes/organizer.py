@@ -337,6 +337,38 @@ async def check_in(request: Request, event_id: str):
     return result
 
 
+# ---------------- Earnings & payouts ----------------
+
+async def payouts_page(request: Request, status_code: int = 200, **extra):
+    _, token = require_user(request)
+    earnings = await db.rpc("my_earnings", {}, token)
+    return render(request, "dashboard/payouts.html", status_code, m=earnings, **extra)
+
+
+@router.get("/dashboard/payouts")
+async def payouts(request: Request, saved: str = ""):
+    return await payouts_page(request, saved=saved == "1")
+
+
+@router.post("/dashboard/payouts/details")
+async def payout_details(request: Request):
+    _, token = require_user(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    raw_phone = str(form.get("mpesa_phone", "")).strip()
+    name = str(form.get("account_name", "")).strip()[:120]
+    notes = str(form.get("notes", "")).strip()[:500]
+    phone = fmt.normalize_phone(raw_phone) if raw_phone else ""
+    typed = {"mpesa_phone": raw_phone, "account_name": name, "notes": notes}
+    if phone is None:
+        return await payouts_page(request, 400, error=fmt.friendly_error("BAD_PAYOUT_PHONE"), typed=typed)
+    try:
+        await db.rpc("set_payout_details", {"p_mpesa_phone": phone, "p_account_name": name, "p_notes": notes}, token)
+    except db.DBError as e:
+        return await payouts_page(request, 400, error=fmt.friendly_error(e.message), typed=typed)
+    return RedirectResponse("/dashboard/payouts?saved=1#details", status_code=303)
+
+
 # ---------------- Gate staff ----------------
 
 @router.post("/dashboard/events/{event_id}/staff")

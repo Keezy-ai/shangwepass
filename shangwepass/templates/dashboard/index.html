@@ -5,6 +5,7 @@
   <h1 style="font-size:32px">Your events</h1>
   <div class="row">
     {% if is_admin %}<a href="/admin" class="btn btn-dark">Admin</a>{% endif %}
+    {% if events %}<a href="/dashboard/payouts" class="btn btn-ghost">Earnings & payouts</a>{% endif %}
     <a href="/dashboard/events/new" class="btn btn-primary">+ New event</a>
   </div>
 </div>

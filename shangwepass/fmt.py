@@ -23,6 +23,14 @@ def money(amount: int | None) -> str:
     return f"KES {amount or 0:,}"
 
 
+def pct(value) -> str:
+    """5 / 5.0 / "5.00" -> "5"; 2.5 -> "2.5"."""
+    try:
+        return f"{float(value):g}"
+    except (TypeError, ValueError):
+        return str(value or "")
+
+
 def event_date(value: str | None, with_time: bool = True) -> str:
     d = parse_dt(value)
     if not d:
@@ -88,6 +96,11 @@ _ERRORS = {
     "STAFF_IS_YOU": "That's your own account. You can already scan this event.",
     "NOT_YOUR_EVENT": "You don't have access to scan this event.",
     "TOO_MANY_LOOKUPS": "Too many tries. Wait 10 minutes and try again.",
+    "BAD_PAYOUT_PHONE": "Enter a Safaricom number like 0712 345 678.",
+    "BAD_PAYOUT_AMOUNT": "Enter an amount above zero.",
+    "PAYOUT_REFERENCE_REQUIRED": "Enter the M-Pesa or bank reference for this payout.",
+    "NO_SUCH_ORGANIZER": "That organizer doesn't exist.",
+    "NOT_ADMIN": "Only ShangwePass admins can do that.",
     "TOO_MANY_ATTEMPTS": "Too many orders from your connection. Wait 10 minutes and try again.",
 }
 

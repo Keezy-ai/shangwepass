@@ -19,7 +19,7 @@ CSRF = "sp_csrf"
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.filters.update(
-    kes=fmt.kes, money=fmt.money, event_date=fmt.event_date, time_only=fmt.time_only,
+    kes=fmt.kes, money=fmt.money, pct=fmt.pct, event_date=fmt.event_date, time_only=fmt.time_only,
     local_input=fmt.to_local_input,
 )
 templates.env.globals["payments_mode"] = settings.mode

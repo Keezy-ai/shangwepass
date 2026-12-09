@@ -1,0 +1,75 @@
+{% extends "dashboard/_layout.html" %}
+{% block title %}Earnings & payouts · ShangwePass{% endblock %}
+{% block dash %}
+{% set balance = m.net - m.paid_out %}
+<p class="small"><a href="/dashboard">← Your events</a></p>
+<h1 style="font-size:32px;margin-top:8px">Earnings & payouts</h1>
+<p class="muted">Buyers pay ShangwePass through M-Pesa. After each event ends we send you your money, minus our {{ m.commission_percent|pct }}% fee.</p>
+
+<div class="stats" style="margin-top:24px">
+  <div class="card stat"><p class="label">Ticket sales</p><p class="v">{{ m.gross|money }}</p><p class="small muted">paid orders, all events</p></div>
+  <div class="card stat"><p class="label">ShangwePass fee</p><p class="v">{{ m.fee|money }}</p><p class="small muted">{{ m.commission_percent|pct }}% of sales</p></div>
+  <div class="card stat"><p class="label">Paid to you</p><p class="v">{{ m.paid_out|money }}</p><p class="small muted">of {{ m.net|money }} earned</p></div>
+  <div class="card stat"><p class="label">Ready to pay you</p><p class="v" style="color:var(--flame)">{{ ([m.due_now, 0]|max)|money }}</p>
+    <p class="small muted">{% if balance > m.due_now and m.due_now >= 0 %}{{ (balance - [m.due_now, 0]|max)|money }} more after upcoming events end{% else %}from events that have ended{% endif %}</p></div>
+</div>
+
+{% if m.due_now > 0 and not (m.details and m.details.mpesa_phone) and not (m.details and m.details.notes) %}
+<div class="alert alert-warn" style="margin-top:16px">Add your payout details below so we know where to send your {{ m.due_now|money }}.</div>
+{% endif %}
+
+<h2 style="font-size:20px;margin-top:32px">By event</h2>
+<div class="card table-wrap" style="margin-top:12px">
+  <table>
+    <thead><tr><th>Event</th><th class="num">Sales</th><th class="num">Fee</th><th class="num">You get</th></tr></thead>
+    <tbody>
+    {% for e in m.events %}
+      <tr>
+        <td><strong>{{ e.title }}</strong><p class="muted small">{{ e.starts_at|event_date }} · {% if e.ended %}ended{% else %}<span class="pill pill-pending">upcoming: paid after it ends</span>{% endif %}</p></td>
+        <td class="num">{{ e.gross|money }}</td>
+        <td class="num muted">−{{ e.fee|money }}</td>
+        <td class="num" style="font-weight:600">{{ e.net|money }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4" class="empty">No events yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<h2 style="font-size:20px;margin-top:32px">Payouts sent to you</h2>
+<div class="card table-wrap" style="margin-top:12px">
+  <table>
+    <thead><tr><th>Date</th><th>Method</th><th>Reference</th><th class="num">Amount</th></tr></thead>
+    <tbody>
+    {% for p in m.payouts %}
+      <tr>
+        <td class="small">{{ p.paid_at|event_date }}</td>
+        <td>{{ {"mpesa": "M-Pesa", "bank": "Bank", "other": "Other"}[p.method] }}</td>
+        <td class="mono small">{{ p.reference }}</td>
+        <td class="num" style="font-weight:600">{{ p.amount|money }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4" class="empty">No payouts yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% set dt = typed or m.details or {} %}
+<section id="details" class="card card-pad" style="margin-top:32px;max-width:560px">
+  <h2 style="font-size:20px">Payout details</h2>
+  <p class="muted small">Where we send your money. Only you and ShangwePass admins can see this.</p>
+  {% if saved %}<p class="alert alert-ok" style="margin-top:12px">Payout details saved.</p>{% endif %}
+  {% if error %}<p class="alert alert-error" style="margin-top:12px">{{ error }}</p>{% endif %}
+  <form method="post" action="/dashboard/payouts/details" class="form-grid" style="margin-top:16px">{{ csrf_field() }}
+    <div><label for="mpesa_phone">M-Pesa number</label>
+      <input class="input" id="mpesa_phone" name="mpesa_phone" inputmode="tel" placeholder="0712 345 678" value="{{ dt.mpesa_phone or '' }}"></div>
+    <div><label for="account_name">Name on the M-Pesa account</label>
+      <input class="input" id="account_name" name="account_name" maxlength="120" placeholder="As it shows when money is sent" value="{{ dt.account_name or '' }}"></div>
+    <div><label for="notes">Bank details or other notes (optional)</label>
+      <textarea class="input" id="notes" name="notes" rows="3" maxlength="500" placeholder="e.g. Equity Bank, account name, account number, branch">{{ dt.notes or '' }}</textarea></div>
+    <div><button class="btn btn-primary">Save payout details</button></div>
+  </form>
+</section>
+{% endblock %}
