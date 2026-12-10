@@ -54,10 +54,16 @@ async def login(request: Request):
             res = RedirectResponse(nxt, status_code=303)
             set_session(res, result)
             return res
+        # For an email that already has an account Supabase answers "ok" but sends nothing; the only
+        # sign is a user with no identities. Say so instead of promising an email that never comes.
+        user = result.get("user") if isinstance(result.get("user"), dict) else result
+        if user.get("identities") == []:
+            return render(request, "login.html", 400, next=nxt, mode="in", email=email,
+                          error="There's already an account with this email. Sign in below, or tap "
+                                "“Forgot password?” to set a new password.")
         return render(request, "login.html", next=nxt, mode="in", email=email, unconfirmed=True,
                       message="Account created. We've emailed you a confirmation link from noreply@mail.app.supabase.io: check Spam and "
-                              "Promotions too. Tap the link once. If the page it opens doesn't load, that's fine: your account "
-                              "is confirmed. Come back here and sign in.")
+                              "Promotions too. Tap the link once and you'll be signed in.")
 
     try:
         session = await db.sign_in(email, password)
@@ -65,9 +71,9 @@ async def login(request: Request):
         if "confirm" in e.message.lower():
             return render(request, "login.html", 400, next=nxt, mode="in", email=email, unconfirmed=True,
                           error="Your email isn't confirmed yet. Find the email from noreply@mail.app.supabase.io "
-                                "(check Spam and Promotions) and tap the link once. If the page it opens doesn't load, "
-                                "that's fine: your account is confirmed. Then sign in here again.")
-        return render(request, "login.html", 400, next=nxt, mode="in", email=email, error="Wrong email or password.")
+                                "(check Spam and Promotions) and tap the link once, or use Resend below.")
+        return render(request, "login.html", 400, next=nxt, mode="in", email=email,
+                      error="Wrong email or password. Forgot it? Tap “Forgot password?” below the password box.")
     res = RedirectResponse(nxt, status_code=303)
     set_session(res, session)
     return res
