@@ -4,12 +4,12 @@ Access is checked in the database (public.platform_admins); the functions called
 here refuse anyone who isn't listed there.
 """
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 
 import logging
 import uuid
 
-from .. import db, fmt, mpesa, sms
+from .. import backups, db, fmt, mpesa, sms
 from ..config import settings
 from ..web import check_csrf, render, require_user
 from .public import UUID
@@ -42,6 +42,11 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
     except db.DBError:  # fraud.sql not applied yet
         flags = None
     alert_count = sum(len(v) for v in (flags or {}).values())
+    try:
+        backup_files = await backups.list_files()
+    except Exception as e:  # noqa: BLE001 - protect.sql not applied yet, or storage unreachable
+        log.warning("Couldn't list backups: %s", e.message if isinstance(e, db.DBError) else type(e).__name__)
+        backup_files = None
     q = q.strip().lower()
     if q:
         def hit(row: dict, *keys: str) -> bool:
@@ -64,6 +69,8 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
         "callback": f"{settings.app_url}/api/mpesa/callback",
         "sms": {"mode": settings.sms_mode, "api_key": bool(settings.at_api_key),
                 "username": bool(settings.at_username)},
+        "email": {"mode": settings.email_mode, "user": bool(settings.gmail_user),
+                  "password": bool(settings.gmail_app_password)},
     }
     messages = {"hidden": "Event hidden from the public.", "published": "Event is live again.",
                 "approved": "Event approved: it's now on sale.", "rejected": "Event rejected. The organizer can see your note.",
@@ -71,10 +78,13 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
                 "unpaid": "Payout removed.",
                 "email_confirmed": "Email confirmed. They can sign in now with the password they chose.", "sms_sent": "Ticket SMS sent to the buyer.",
                 "verified": "Organizer verified. You can now record payouts to them.",
+                "backup_done": "Backup saved. It's at the top of the Backups list.",
                 "verification_rejected": "Verification rejected. The organizer can see your note and send new details."}
     errors = {"sms_off": "SMS isn't set up: add AT_API_KEY and AT_USERNAME in Vercel (and SMS_MODE=live), then redeploy.",
               "sms_wait": "Not sent: this order got an SMS less than a minute ago, or isn't paid. Wait a minute and try again.",
-              "sms_failed": "The SMS couldn't be sent. The reason is shown on the order."}
+              "sms_failed": "The SMS couldn't be sent. The reason is shown on the order.",
+              "backup_wait": "A backup was taken less than a minute ago. Wait a minute and try again.",
+              "backup_failed": "The backup couldn't be saved. Try again in a moment; if it keeps failing, check the Vercel logs."}
     data["review"] = [e for e in data["events"] if e["status"] == "published" and e["review_status"] == "pending"]
     if tab not in ("approvals", "events", "organizers", "orders", "payouts", "verify", "alerts"):
         tab = "approvals" if data["review"] else "events"
@@ -96,7 +106,27 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
     return render(request, "admin.html", status_code, d=data, tab=tab, q=q, message=messages.get(msg),
                   error=errors.get(msg), setup=setup, mcheck=checks.get(mcheck), pay=pay, pay_error=pay_error, pay_form=pay_form or {},
                   ver=ver, verify_error=verify_error, verify_form=verify_form or {}, flags=flags,
-                  alert_count=alert_count)
+                  alert_count=alert_count, backup_files=backup_files)
+
+
+@router.post("/admin/backups")
+async def admin_backup_now(request: Request):
+    await require_admin(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    result = await backups.run(force=True)
+    msg = {"done": "backup_done", "too_soon": "backup_wait"}.get(result, "backup_failed")
+    return RedirectResponse(f"/admin?msg={msg}#backups", status_code=303)
+
+
+@router.get("/admin/backups/{name}")
+async def admin_backup_download(request: Request, name: str):
+    await require_admin(request)
+    data = await backups.download(name)
+    if data is None:
+        raise HTTPException(404)
+    return Response(data, media_type="application/gzip", headers={
+        "Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "private, no-store"})
 
 
 @router.post("/admin/payouts")

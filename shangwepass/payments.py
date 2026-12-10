@@ -4,7 +4,9 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-from . import db, mpesa, sms
+import asyncio
+
+from . import db, emailer, mpesa, sms
 from .config import settings
 from .fmt import parse_dt
 
@@ -43,8 +45,15 @@ async def mark_paid(checkout_request_id: str, receipt: str | None, amount: int) 
                                                "p_receipt": receipt, "p_amount": amount}, admin=True)
     # already_paid too: if an earlier confirmation stopped before texting, this one finishes the job
     if result and result.get("result") in ("paid", "already_paid"):
-        await sms.send_ticket_sms(result.get("order_id"))
+        await deliver_tickets(result.get("order_id"))
     return result
+
+
+async def deliver_tickets(order_id: str | None) -> None:
+    """Texts and emails the buyer their tickets (each at most once per order), then checks for
+    new fraud alerts. None of these ever raise."""
+    await asyncio.gather(sms.send_ticket_sms(order_id), emailer.send_ticket_email(order_id))
+    await emailer.check_alerts()
 
 
 async def reconcile(order_id: str) -> None:

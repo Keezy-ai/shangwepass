@@ -29,6 +29,12 @@
     <label for="city">City</label>
     <input class="input" id="city" name="city" maxlength="100" value="{{ ev.city or '' }}" placeholder="Nairobi">
   </div>
+  <div>
+    <label for="max_tickets_per_buyer">Most tickets one buyer can get</label>
+    <input class="input" id="max_tickets_per_buyer" name="max_tickets_per_buyer" type="number" min="1" max="500" required
+           value="{{ ev.max_tickets_per_buyer or 10 }}">
+    <p class="hint">Counted per phone number across all their orders for this event. Stops touts buying up tickets. Raise it if groups buy for many people.</p>
+  </div>
   <div class="span-all">
     <label for="description">Description</label>
     <textarea class="input" id="description" name="description" rows="6" maxlength="5000" placeholder="Line-up, dress code, age limit, what's included…">{{ ev.description or '' }}</textarea>

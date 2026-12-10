@@ -38,6 +38,10 @@ class Settings:
     at_api_key: str = env("AT_API_KEY", "")
     at_sender_id: str = env("AT_SENDER_ID", "")
     sms_mode_setting: str = env("SMS_MODE", "").lower()
+    # Ticket and alert emails through Gmail (an app password from myaccount.google.com/apppasswords)
+    gmail_user: str = env("GMAIL_USER", "")
+    gmail_app_password: str = env("GMAIL_APP_PASSWORD", "").replace(" ", "")
+    email_from_name: str = env("EMAIL_FROM_NAME", "ShangwePass")
     local_dev: bool = not os.getenv("VERCEL")
     # The "Simulate payment" button hands out real tickets without payment, so it is off on the
     # live site unless ALLOW_TEST_PAYMENTS=yes is set on purpose (e.g. for a demo).
@@ -74,6 +78,13 @@ class Settings:
         if not self.at_api_key:
             return "mock" if self.local_dev else "off"
         return mode or ("sandbox" if self.at_username in ("", "sandbox") else "live")
+
+    @property
+    def email_mode(self) -> str:
+        """live with Gmail details, otherwise mock locally (logged only) and off on Vercel."""
+        if self.gmail_user and self.gmail_app_password:
+            return "live"
+        return "mock" if self.local_dev else "off"
 
     @property
     def secure_cookies(self) -> bool:

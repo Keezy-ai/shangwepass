@@ -10,10 +10,10 @@ from xml.sax.saxutils import escape as xml_escape
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 
-from .. import db, fmt, sms
+from .. import backups, db, emailer, fmt, sms
 from ..config import settings
 from ..mpesa import MpesaError
-from ..payments import mark_paid, reconcile, request_payment
+from ..payments import deliver_tickets, mark_paid, reconcile, request_payment
 from ..web import cdn_cache, check_csrf, render, templates
 
 router = APIRouter()
@@ -183,7 +183,7 @@ async def checkout(request: Request, slug: str):
         return fail(fmt.friendly_error(order["error"]))
 
     if order["status"] == "paid":  # free tickets: paid straight away
-        await sms.send_ticket_sms(order["order_id"])
+        await deliver_tickets(order["order_id"])
     elif order["status"] == "pending":
         try:
             await request_payment(order["order_id"])
@@ -344,7 +344,11 @@ async def keepalive():
     """Hit once a day by the Vercel cron in vercel.json. A real database read keeps the free
     Supabase project from pausing after a quiet week, which would break every shared link."""
     await db.select("events", {"select": "id", "limit": "1"})
-    return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+    # The same daily visit takes the nightly backup and emails any fraud alerts nobody was told about.
+    # Both are safe to trigger from outside: the database lets each run only once per window.
+    backup = await backups.run()
+    alerts = await emailer.check_alerts()
+    return JSONResponse({"ok": True, "backup": backup, "alerts": alerts}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/offline")
@@ -513,4 +517,5 @@ async def mpesa_callback(request: Request, secret: str = ""):
     else:
         await db.rpc("mark_order_failed", {"p_checkout_request_id": checkout_id,
                                            "p_reason": cb.get("ResultDesc", "Payment failed")}, admin=True)
+        await emailer.check_alerts()
     return {"ResultCode": 0, "ResultDesc": "Accepted"}

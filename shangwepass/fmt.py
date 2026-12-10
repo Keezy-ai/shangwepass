@@ -103,6 +103,8 @@ def slugify(value: str) -> str:
 
 
 _ERRORS = {
+    "PAYMENT_PAUSED": "Too many M-Pesa payments from this number failed or were cancelled in the last hour. "
+                      "Please wait an hour, then try again.",
     "TRANSFER_NAME": "Enter the full name of the person you're sending the ticket to.",
     "TRANSFER_PHONE": "Enter a valid Kenyan phone number, like 0712 345 678.",
     "TICKET_NOT_FOUND": "We couldn't find that ticket. Open your ticket page again and retry.",
@@ -157,6 +159,10 @@ def friendly_error(message: str) -> str:
         return f"Sorry, {parts[1]} is sold out or has fewer tickets left than you chose."
     if code == "SALES_ENDED":
         return f"Sales for {parts[1]} have ended."
+    if code == "BUYER_LIMIT" and len(parts) >= 3:
+        left = int(parts[2]) if parts[2].isdigit() else 0
+        return (f"Each phone number can get at most {parts[1]} tickets for this event."
+                + (f" You can get {left} more." if left else " This number already has that many."))
     if code == "MAX_PER_ORDER":
         return f"You can buy at most {parts[2]} {parts[1]} tickets per order."
     if code in _ERRORS:
@@ -166,3 +172,8 @@ def friendly_error(message: str) -> str:
     if "buyer_name" in message:
         return "Enter your full name."
     return "Something went wrong. Please try again."
+
+
+def place_of_event(event: dict) -> str:
+    """ "Venue, City" with whichever parts are set."""
+    return ", ".join(x for x in (event.get("venue"), event.get("city")) if x)

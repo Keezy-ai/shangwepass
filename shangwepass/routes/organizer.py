@@ -10,7 +10,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
-from .. import covers, db, fmt
+from .. import covers, db, emailer, fmt
 from ..config import settings
 from ..web import check_csrf, clear_session, render, require_user, set_session
 
@@ -212,12 +212,19 @@ def event_fields(form) -> tuple[dict | None, str | None]:
         return None, "Choose a category."
     if cover and not cover.startswith("https://"):
         return None, "The cover image link must start with https://"
+    try:
+        limit = int(str(form.get("max_tickets_per_buyer", "") or "10").strip())
+    except ValueError:
+        limit = 0
+    if not 1 <= limit <= 500:
+        return None, "Tickets per buyer must be a number from 1 to 500."
     return {
         "title": title[:140],
         "description": str(form.get("description", "")).strip()[:5000],
         "venue": str(form.get("venue", "")).strip()[:200],
         "city": str(form.get("city", "")).strip()[:100],
         "starts_at": starts, "ends_at": ends, "cover_url": cover or None, "category": category,
+        "max_tickets_per_buyer": limit,
     }, None
 
 
@@ -250,7 +257,8 @@ async def store_cover(event_id: str, jpeg: bytes) -> str | None:
 
 def form_as_event(form) -> dict:
     """Keeps what the organizer typed when a form has to be shown again with an error."""
-    ev = {k: str(form.get(k, "")) for k in ("title", "description", "venue", "city", "cover_url", "category")}
+    ev = {k: str(form.get(k, "")) for k in ("title", "description", "venue", "city", "cover_url", "category",
+                                            "max_tickets_per_buyer")}
     ev["starts_at"] = fmt.from_local_input(form.get("starts_at"))
     ev["ends_at"] = fmt.from_local_input(form.get("ends_at"))
     return ev
@@ -301,7 +309,7 @@ async def own_event(request: Request, event_id: str) -> tuple[dict, str]:
         ev = await db.select_one("events", {
             "id": f"eq.{event_id}",
             "select": "id,slug,title,description,venue,city,starts_at,ends_at,cover_url,category,status,organizer_id,"
-                      "review_status,review_note",
+                      "review_status,review_note,max_tickets_per_buyer",
         }, token)
     except db.DBError:
         ev = None
@@ -483,6 +491,8 @@ async def check_in(request: Request, event_id: str):
         return JSONResponse({"result": "error", "message": fmt.friendly_error(e.message)}, status_code=400)
     if result.get("checked_in_at"):
         result["checked_in_time"] = fmt.time_only(result["checked_in_at"])
+    if result.get("result") != "ok":  # only refused tickets can start a gate alert; keeps good scans fast
+        await emailer.check_alerts()
     return result
 
 

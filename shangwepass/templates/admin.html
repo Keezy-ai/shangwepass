@@ -70,6 +70,8 @@
         {% set sms = setup.sms %}<li>{{ "✓" if sms.mode in ("sandbox", "live") else "✗" }} SMS tickets (Africa's Talking):
           AT_API_KEY {{ "set" if sms.api_key else "missing" }}, AT_USERNAME {{ "set" if sms.username else "missing" }},
           mode <strong>{{ {"off": "off", "mock": "mock (not sent, only logged)", "sandbox": "sandbox (simulator only)", "live": "live"}[sms.mode] }}</strong></li>
+        {% set em = setup.email %}<li>{{ "✓" if em.mode == "live" else "✗" }} Ticket and alert emails (Gmail):
+          GMAIL_USER {{ "set" if em.user else "missing" }}, GMAIL_APP_PASSWORD {{ "set" if em.password else "missing" }}</li>
       </ul>
       {% if mcheck %}<div class="alert {{ 'alert-ok' if mcheck[0] == 'ok' else 'alert-error' }}" style="margin-top:8px">{{ mcheck[1] }}</div>{% endif %}
       <form method="post" action="/admin/mpesa/check" style="margin-top:8px">{{ csrf_field() }}
@@ -77,6 +79,30 @@
         <span class="muted">Asks Safaricom whether your saved keys work, and on which system. No payment is made.</span>
       </form>
       <p class="muted" style="margin-top:8px">Settings live in Vercel → shangwepass-test → Settings → Environment Variables. After changing them, the site has to be redeployed.</p>
+    </div>
+  </details>
+
+  <details class="card card-pad" id="backups" style="margin-top:16px" {% if backup_files is not none and not backup_files %}open{% endif %}>
+    <summary class="row between" style="cursor:pointer;list-style:none">
+      <strong>Backups</strong>
+      <span class="pill {{ 'pill-published' if backup_files else 'pill-pending' }}">
+        {% if backup_files is none %}Not set up{% elif backup_files %}Last: {{ backup_files[0].created_at|event_date }}{% else %}None yet{% endif %}</span>
+    </summary>
+    <div class="small" style="margin-top:12px">
+      <p class="muted">Every night a full copy of the database (events, orders, tickets, organizers, payouts) is saved privately and kept for 30 days. Download one now and then and keep it on your computer or Google Drive: if the Supabase project were ever lost, this is how everything comes back. The files contain buyers' phone numbers and emails, so keep them private.</p>
+      <form method="post" action="/admin/backups" style="margin-top:8px">{{ csrf_field() }}
+        <button class="btn btn-light btn-sm">Back up now</button>
+      </form>
+      {% if backup_files %}
+      <div class="table-wrap" style="margin-top:12px"><table>
+        <thead><tr><th>Taken</th><th>Size</th><th></th></tr></thead>
+        <tbody>{% for f in backup_files[:10] %}<tr>
+          <td>{{ f.created_at|event_date }}</td><td>{{ (f.size / 1024)|round(0)|int }} KB</td>
+          <td><a href="/admin/backups/{{ f.name }}" class="btn btn-ghost btn-sm">Download</a></td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+      {% if backup_files|length > 10 %}<p class="muted" style="margin-top:4px">Showing the 10 newest of {{ backup_files|length }}.</p>{% endif %}
+      {% endif %}
     </div>
   </details>
 
@@ -207,6 +233,9 @@
     {% elif not alert_count %}
       <div class="card card-pad"><strong>Nothing suspicious right now.</strong>
         <p class="muted small" style="margin-top:4px">This page checks for touts, scam patterns and gate fraud. An alert isn't proof: look at the details before acting.</p></div>
+    {% endif %}
+    {% if flags %}
+      <p class="muted small">Blocked automatically: more tickets per phone number than the event allows (10 unless the organizer changed it), and checkout from a number with 5 failed or cancelled payments in the last hour (paused for an hour). New alerts are emailed to every admin{% if setup.email.mode != "live" %} once Gmail is set up{% endif %}.</p>
     {% endif %}
     {% macro block(title, why, rows, cols) %}
       {% if rows %}
