@@ -34,6 +34,13 @@
     <a href="/admin?tab=alerts" class="btn btn-ghost btn-sm" style="margin-left:8px">Look</a>
   </div>
   {% endif %}
+  {% set stuck = d.organizers|rejectattr("confirmed")|list %}
+  {% if stuck and tab != "organizers" %}
+  <div class="alert alert-warn" style="margin-bottom:16px">
+    <strong>{{ stuck|length }} organizer{{ "s" if stuck|length != 1 }} can't sign in yet: email not confirmed.</strong>
+    <a href="/admin?tab=organizers" class="btn btn-ghost btn-sm" style="margin-left:8px">Confirm</a>
+  </div>
+  {% endif %}
   {% if t.needs_refund %}
   <div class="refunds" style="margin-bottom:16px">
     <strong>{{ t.needs_refund }} order{{ "s" if t.needs_refund != 1 }} need{{ "" if t.needs_refund != 1 else "s" }} a refund.</strong>
@@ -356,7 +363,9 @@
         <tr>
           <td><strong>{{ o.email }}</strong>
             {% if o.is_admin %}<span class="pill pill-dark">admin</span>{% endif %}
-            {% if not o.confirmed %}<span class="pill pill-pending">email not confirmed</span>{% endif %}</td>
+            {% if not o.confirmed %}<span class="pill pill-pending">email not confirmed</span>
+            <form method="post" action="/admin/organizers/{{ o.id }}/confirm" style="display:inline">{{ csrf_field() }}
+              <button class="btn btn-ghost btn-sm" onclick="return confirm('Confirm {{ o.email }} without the email link? Only do this if you know this person.')">Confirm</button></form>{% endif %}</td>
           <td class="small">{{ o.created_at|event_date(False) }}</td>
           <td class="small">{{ o.last_sign_in_at|event_date if o.last_sign_in_at else "Never" }}</td>
           <td class="num">{{ o.events }}</td>

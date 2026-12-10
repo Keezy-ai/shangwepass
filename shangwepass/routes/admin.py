@@ -68,7 +68,8 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
     messages = {"hidden": "Event hidden from the public.", "published": "Event is live again.",
                 "approved": "Event approved: it's now on sale.", "rejected": "Event rejected. The organizer can see your note.",
                 "paid": "Payout recorded. The organizer can see it on their Earnings page.",
-                "unpaid": "Payout removed.", "sms_sent": "Ticket SMS sent to the buyer.",
+                "unpaid": "Payout removed.",
+                "email_confirmed": "Email confirmed. They can sign in now with the password they chose.", "sms_sent": "Ticket SMS sent to the buyer.",
                 "verified": "Organizer verified. You can now record payouts to them.",
                 "verification_rejected": "Verification rejected. The organizer can see your note and send new details."}
     errors = {"sms_off": "SMS isn't set up: add AT_API_KEY and AT_USERNAME in Vercel (and SMS_MODE=live), then redeploy.",
@@ -141,6 +142,17 @@ async def admin_mpesa_check(request: Request):
     result = await mpesa.which_environment()
     log.warning("Daraja key check: %s (site mode: %s)", result, settings.mode)
     return RedirectResponse(f"/admin?mcheck={result}", status_code=303)
+
+
+@router.post("/admin/organizers/{user_id}/confirm")
+async def admin_confirm_email(request: Request, user_id: str):
+    """Confirm an organizer whose confirmation email never arrived or whose link didn't open."""
+    _, token = await require_admin(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    if UUID.match(user_id):
+        await db.rpc("admin_confirm_email", {"p_user_id": user_id}, token)
+    return RedirectResponse("/admin?tab=organizers&msg=email_confirmed", status_code=303)
 
 
 @router.post("/admin/events/{event_id}/status")

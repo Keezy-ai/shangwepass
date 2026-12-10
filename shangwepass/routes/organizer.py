@@ -54,18 +54,42 @@ async def login(request: Request):
             res = RedirectResponse(nxt, status_code=303)
             set_session(res, result)
             return res
-        return render(request, "login.html", next=nxt, mode="in", email=email,
-                      message="Check your email and click the link to confirm your account.")
+        return render(request, "login.html", next=nxt, mode="in", email=email, unconfirmed=True,
+                      message="Account created. We've emailed you a confirmation link from noreply@mail.app.supabase.io: check Spam and "
+                              "Promotions too. Tap the link once. If the page it opens doesn't load, that's fine: your account "
+                              "is confirmed. Come back here and sign in.")
 
     try:
         session = await db.sign_in(email, password)
     except db.DBError as e:
-        error = ("Confirm your email first: check your inbox." if "confirm" in e.message.lower()
-                 else "Wrong email or password.")
-        return render(request, "login.html", 400, next=nxt, mode="in", email=email, error=error)
+        if "confirm" in e.message.lower():
+            return render(request, "login.html", 400, next=nxt, mode="in", email=email, unconfirmed=True,
+                          error="Your email isn't confirmed yet. Find the email from noreply@mail.app.supabase.io "
+                                "(check Spam and Promotions) and tap the link once. If the page it opens doesn't load, "
+                                "that's fine: your account is confirmed. Then sign in here again.")
+        return render(request, "login.html", 400, next=nxt, mode="in", email=email, error="Wrong email or password.")
     res = RedirectResponse(nxt, status_code=303)
     set_session(res, session)
     return res
+
+
+@router.post("/auth/resend")
+async def resend_confirmation(request: Request):
+    """Send the signup confirmation email again."""
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    email = str(form.get("email", "")).strip()[:200]
+    try:
+        if "@" in email:
+            await db.resend_confirmation(email, f"{settings.app_url}/auth/callback")
+        message = ("If that account is waiting for confirmation, we've sent a new email. It can take a few minutes: "
+                   "check Spam and Promotions. Still nothing after 10 minutes? Contact us and we'll confirm you.")
+        return render(request, "login.html", mode="in", next="/dashboard", email=email, unconfirmed=True, message=message)
+    except db.DBError as e:
+        error = ("Too many emails sent. Wait an hour and try again, or contact us and we'll confirm you."
+                 if e.status == 429 or "rate" in e.message.lower() else
+                 "We couldn't send the email. Contact us and we'll confirm you.")
+        return render(request, "login.html", 400, mode="in", next="/dashboard", email=email, unconfirmed=True, error=error)
 
 
 @router.post("/logout")

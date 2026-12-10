@@ -30,6 +30,15 @@
       <button class="btn btn-dark btn-block">{{ "Sign in" if mode == "in" else "Create organizer account" }}</button>
       {% if mode == "up" %}<p class="small muted" style="margin:0">Before your first payout you'll confirm your identity (national ID or passport) on the Payouts page. Ticket money is paid to you after the event, less ShangwePass's {{ support.commission }}% fee.</p>{% endif %}
     </form>
+    {% if unconfirmed %}
+    <form method="post" action="/auth/resend" class="row" style="margin-top:16px;flex-wrap:nowrap;gap:8px">
+      {{ csrf_field() }}
+      <input type="hidden" name="email" value="{{ email or '' }}">
+      <p class="small muted" style="margin:0;flex:1">No email? We can send it again to <strong>{{ email }}</strong>.</p>
+      <button class="btn btn-ghost btn-sm btn-nowrap">Resend email</button>
+    </form>
+    <p class="small muted" style="margin-top:8px">Still stuck? <a href="/contact">Contact us</a> and we'll confirm your account by hand.</p>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

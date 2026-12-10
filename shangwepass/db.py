@@ -126,6 +126,12 @@ async def sign_up(email: str, password: str, redirect_to: str) -> dict:
     return res.json()
 
 
+async def resend_confirmation(email: str, redirect_to: str) -> None:
+    res = await client().post("/auth/v1/resend", params={"redirect_to": redirect_to},
+                              json={"type": "signup", "email": email}, headers=_headers())
+    _raise(res)
+
+
 async def send_password_reset(email: str, redirect_to: str) -> None:
     res = await client().post("/auth/v1/recover", params={"redirect_to": redirect_to},
                               json={"email": email}, headers=_headers())
