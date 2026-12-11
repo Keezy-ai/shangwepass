@@ -6,8 +6,13 @@ const STATIC = "sp-static-" + VERSION;
 const PAGES = "sp-pages-" + VERSION;
 const OFFLINE = "/offline";
 const PRECACHE = [OFFLINE, "/static/style.css?v=" + VERSION, "/static/icons/icon-192.png", "/static/icons/icon.svg",
+  "/static/jsQR.js?v=" + VERSION,
   "/static/fonts/plus-jakarta-sans-latin.woff2", "/static/fonts/bricolage-grotesque-latin.woff2"];
 const PUBLIC_PAGE = /^\/(e\/[^/]+|terms|privacy|contact)?$/;
+// The gate scanner must open with no signal: its page is kept on the phone (it holds no ticket data;
+// the saved ticket list lives in the page's own storage), and the newest copy is used when online.
+const SCAN = "sp-scan";
+const SCAN_PAGE = /^\/dashboard\/events\/[0-9a-f-]{36}\/scan$/;
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(STATIC).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
@@ -15,7 +20,7 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== STATIC && k !== PAGES).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k !== STATIC && k !== PAGES && k !== SCAN).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -39,6 +44,23 @@ self.addEventListener("fetch", event => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== location.origin) return;
+
+  if (req.mode === "navigate" && SCAN_PAGE.test(url.pathname)) {
+    // Network first, but don't keep the gate waiting on a weak signal: after 4 seconds use the saved copy.
+    event.respondWith((async () => {
+      const cache = await caches.open(SCAN);
+      const network = fetch(req).then(res => {
+        if (res.ok && !res.redirected && res.type === "basic") cache.put(url.pathname, res.clone());
+        return res;
+      });
+      const saved = await cache.match(url.pathname);
+      if (!saved) return network.catch(() => caches.match(OFFLINE));
+      const slow = new Promise(r => setTimeout(() => r(saved), 4000));
+      event.waitUntil(network.catch(() => {}));
+      return Promise.race([network.catch(() => saved), slow]);
+    })());
+    return;
+  }
 
   if (req.mode === "navigate") {
     // Only public pages (home, event pages, terms...) get offline help. Sign-in, dashboard, admin,

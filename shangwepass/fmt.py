@@ -124,6 +124,7 @@ _ERRORS = {
     "STAFF_NO_ACCOUNT": "No ShangwePass account uses that email. Ask them to create one (Sell tickets → Create account), then add them again.",
     "STAFF_IS_YOU": "That's your own account. You can already scan this event.",
     "NOT_YOUR_EVENT": "You don't have access to scan this event.",
+    "BAD_SCAN_TIME": "This saved scan has a wrong time (check the phone's clock) or is more than 4 days old.",
     "TOO_MANY_LOOKUPS": "Too many tries. Wait 10 minutes and try again.",
     "BAD_PAYOUT_PHONE": "Enter a Safaricom number like 0712 345 678.",
     "BAD_PAYOUT_AMOUNT": "Enter an amount above zero.",

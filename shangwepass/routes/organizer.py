@@ -1,5 +1,6 @@
 """Organizer pages: sign-in, dashboard, event and ticket management, check-in, exports."""
 import asyncio
+from datetime import datetime, timezone
 import csv
 import io
 import random
@@ -631,14 +632,33 @@ async def scan_page(request: Request, event_id: str):
     return render(request, "dashboard/scan.html", ev=ev)
 
 
+@router.get("/dashboard/events/{event_id}/offline-pack")
+async def offline_pack(request: Request, event_id: str):
+    """The event's tickets, so the scanner can keep checking them in with no signal."""
+    _, token = require_user(request)
+    try:
+        pack = await db.rpc("scanner_offline_pack", {"p_event_id": event_id}, token)
+    except db.DBError:
+        raise HTTPException(404)
+    return JSONResponse(pack, headers={"Cache-Control": "no-store"})
+
+
 @router.post("/dashboard/events/{event_id}/checkin")
 async def check_in(request: Request, event_id: str):
     _, token = require_user(request)
     check_csrf(request, request.headers.get("x-csrf-token"))
     body = await request.json()
     code = str(body.get("code", ""))[:64]  # a moving QR is "<code>.<counter>.<signature>"
+    scanned_at = body.get("scanned_at")  # set for scans made offline and sent now: when they happened (ms)
     try:
-        result = await db.rpc("check_in_ticket", {"p_event_id": event_id, "p_code": code}, token)
+        if scanned_at is not None:
+            when = datetime.fromtimestamp(float(scanned_at) / 1000, timezone.utc).isoformat()
+            result = await db.rpc("check_in_ticket_offline",
+                                  {"p_event_id": event_id, "p_code": code, "p_scanned_at": when}, token)
+        else:
+            result = await db.rpc("check_in_ticket", {"p_event_id": event_id, "p_code": code}, token)
+    except (ValueError, OverflowError, OSError):
+        return JSONResponse({"result": "error", "message": "Bad scan time."}, status_code=400)
     except db.DBError as e:
         return JSONResponse({"result": "error", "message": fmt.friendly_error(e.message)}, status_code=400)
     if result.get("checked_in_at"):
