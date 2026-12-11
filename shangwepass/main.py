@@ -46,6 +46,11 @@ async def http_error(request: Request, exc: HTTPException):
 
 @app.exception_handler(db.DBError)
 async def db_error(request: Request, exc: db.DBError):
+    if "SESSION_NOT_VERIFIED" in exc.message:  # signed in before email codes started: sign in again
+        from .web import clear_session
+        res = RedirectResponse(f"/login?next={quote(request.url.path)}", status_code=303)
+        clear_session(res)
+        return res
     logging.getLogger("shangwepass").error("Database error on %s: %s", request.url.path, exc.message)
     if not hasattr(request.state, "csrf"):
         request.state.csrf = ""

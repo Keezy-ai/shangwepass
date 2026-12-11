@@ -10,9 +10,10 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
-from .. import covers, db, emailer, fmt
+from .. import covers, db, emailer, fmt, otp
 from ..config import settings
 from ..web import check_csrf, clear_session, render, require_user, set_session
+from .public import client_ip
 
 router = APIRouter()
 log = logging.getLogger("shangwepass")
@@ -41,6 +42,9 @@ async def login(request: Request):
     mode = form.get("mode", "in")
     email = str(form.get("email", "")).strip()
     password = str(form.get("password", ""))
+
+    if otp.enabled():
+        return await login_with_code(request, nxt, mode, email, password)
 
     if mode == "up":
         if len(password) < 8:
@@ -77,6 +81,120 @@ async def login(request: Request):
     res = RedirectResponse(nxt, status_code=303)
     set_session(res, session)
     return res
+
+
+# ---------------- Email codes (supabase/otp.sql, shangwepass/otp.py) ----------------
+
+TOO_MANY = "Too many wrong tries. Wait 15 minutes, then try again."
+CODE_SENT_FAIL = "We couldn't send your code just now. Try again in a minute, or contact us."
+CODE_LIMIT = "We've sent you 5 codes in the last hour. Use the newest one, or wait an hour."
+
+
+def code_page(request: Request, pending: dict, status_code: int = 200, **ctx):
+    return render(request, "login_code.html", status_code, email=pending["e"], purpose=pending["p"], **ctx)
+
+
+async def start_code(request: Request, user_id: str, email: str, purpose: str, nxt: str, mode: str):
+    """Emails a code and shows the box to type it in."""
+    sent = await otp.send_code(user_id, email, purpose)
+    if sent != "sent":
+        return render(request, "login.html", 400 if sent == "failed" else 429, next=nxt, mode=mode, email=email,
+                      error=CODE_LIMIT if sent == "limit" else CODE_SENT_FAIL)
+    pending = {"u": user_id, "e": email, "p": purpose, "n": nxt}
+    res = code_page(request, pending)
+    otp.set_pending(res, user_id, email, purpose, nxt)
+    return res
+
+
+async def login_with_code(request: Request, nxt: str, mode: str, email: str, password: str):
+    ip = client_ip(request)
+    email = email.lower()
+    if "@" not in email or len(email) > 200:
+        return render(request, "login.html", 400, next=nxt, mode=mode, email=email, error="Enter a valid email address.")
+    if await otp.blocked("password", ip, email):
+        return render(request, "login.html", 429, next=nxt, mode=mode, email=email, error=TOO_MANY)
+
+    if mode == "up":
+        if len(password) < 8:
+            return render(request, "login.html", 400, next=nxt, mode="up", email=email,
+                          error="Use at least 8 characters for your password.")
+        try:
+            user = await db.admin_create_user(email, password)
+        except db.DBError as e:
+            if e.status == 422 or "already" in e.message.lower() or e.code == "email_exists":
+                return render(request, "login.html", 400, next=nxt, mode="in", email=email,
+                              error="There's already an account with this email. Sign in below, or tap "
+                                    "“Forgot password?” to set a new password.")
+            return render(request, "login.html", 400, next=nxt, mode="up", email=email, error=e.message)
+        return await start_code(request, user["id"], email, "signup", nxt, "up")
+
+    try:
+        session = await db.sign_in(email, password)
+    except db.DBError as e:
+        if "confirm" in e.message.lower():  # never confirmed: a code confirms the account
+            account = await db.rpc("find_account", {"p_email": email}, admin=True)
+            if account and not account.get("confirmed"):
+                return await start_code(request, account["id"], email, "signup", nxt, "in")
+        await otp.failed("password", ip, email)
+        return render(request, "login.html", 400, next=nxt, mode="in", email=email,
+                      error="Wrong email or password. Forgot it? Tap “Forgot password?” below the password box.")
+    # The password was right. This session isn't used: the real one is made after the code.
+    await db.sign_out(session["access_token"])
+    return await start_code(request, session["user"]["id"], email, "signin", nxt, "in")
+
+
+@router.get("/login/code")
+async def login_code_page(request: Request):
+    pending = otp.get_pending(request)
+    if not pending:
+        return RedirectResponse("/login", status_code=303)
+    return code_page(request, pending)
+
+
+@router.post("/login/code")
+async def login_code(request: Request):
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    pending = otp.get_pending(request)
+    if not pending:
+        return render(request, "login.html", 400, next="/dashboard", mode="in",
+                      error="That code screen expired. Sign in again to get a new code.")
+    ip, email = client_ip(request), pending["e"]
+    if await otp.blocked("code", ip, email):
+        return code_page(request, pending, 429, error=TOO_MANY)
+    result = await otp.check_code(pending["u"], pending["p"], str(form.get("code", ""))[:20])
+    if result != "ok":
+        if result == "wrong":
+            await otp.failed("code", ip, email)
+        error = {"wrong": "That code isn't right. Check the newest email from ShangwePass and try again.",
+                 "expired": "That code has expired or was already used. Tap “Send a new code”.",
+                 "too_many": "Too many wrong tries for that code. Tap “Send a new code”.",
+                 "locked": "Too many wrong codes today. For your safety, codes for this account are paused for 24 hours. "
+                           "Contact us if you need help sooner."}.get(result, CODE_SENT_FAIL)
+        return code_page(request, pending, 400, error=error)
+    try:
+        session = await otp.finish(pending["u"], email)
+    except db.DBError as e:
+        log.error("Code sign-in failed after a right code: %s", e.message)
+        return code_page(request, pending, 500, error="Your code was right but we couldn't sign you in. Sign in again.")
+    res = RedirectResponse(safe_next(pending.get("n")), status_code=303)
+    set_session(res, session)
+    otp.clear_pending(res)
+    return res
+
+
+@router.post("/login/code/resend")
+async def login_code_resend(request: Request):
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    pending = otp.get_pending(request)
+    if not pending:
+        return RedirectResponse("/login", status_code=303)
+    sent = await otp.send_code(pending["u"], pending["e"], pending["p"])
+    if sent == "sent":
+        return code_page(request, pending, message="We've sent a new code. Only the newest code works.")
+    return code_page(request, pending, 429 if sent == "limit" else 500,
+                     error=CODE_LIMIT if sent == "limit" else CODE_SENT_FAIL)
 
 
 @router.post("/auth/resend")
@@ -121,8 +239,11 @@ async def auth_session(request: Request):
     body = await request.json()
     check_csrf(request, request.headers.get("x-csrf-token"))
     access, refresh = body.get("access_token"), body.get("refresh_token")
-    if not access or not refresh or not await db.get_user(access):
+    user = await db.get_user(access) if access and refresh else None
+    if not user:
         return JSONResponse({"ok": False}, status_code=400)
+    if otp.enabled():  # an emailed link proves the email, like a code does
+        await otp.mark_verified(access, user["id"])
     res = JSONResponse({"ok": True})
     set_session(res, {"access_token": access, "refresh_token": refresh,
                       "expires_in": int(body.get("expires_in") or 3600)})

@@ -103,6 +103,7 @@ def slugify(value: str) -> str:
 
 
 _ERRORS = {
+    "SESSION_NOT_VERIFIED": "For security, sign in again: we'll email you a code.",
     "PAYMENT_PAUSED": "Too many M-Pesa payments from this number failed or were cancelled in the last hour. "
                       "Please wait an hour, then try again.",
     "TRANSFER_NAME": "Enter the full name of the person you're sending the ticket to.",

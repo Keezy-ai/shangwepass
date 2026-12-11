@@ -157,3 +157,35 @@ async def get_user(access_token: str) -> dict | None:
 
 async def sign_out(access_token: str) -> None:
     await client().post("/auth/v1/logout", headers=_headers(access_token))
+
+
+# ---------- Auth admin (secret key): email codes ----------
+
+def _admin_auth_headers() -> dict[str, str]:
+    h = _headers(admin=True)
+    h["Authorization"] = f"Bearer {settings.supabase_secret_key}"
+    return h
+
+
+async def admin_create_user(email: str, password: str) -> dict:
+    """Creates an unconfirmed account without Supabase sending any email (we send our own code)."""
+    res = await client().post("/auth/v1/admin/users", headers=_admin_auth_headers(),
+                              json={"email": email, "password": password, "email_confirm": False})
+    _raise(res)
+    return res.json()
+
+
+async def admin_session_for(email: str) -> dict:
+    """A fresh signed-in session for an account, made server-side once its emailed code was right.
+    Also confirms the email. No email is sent."""
+    res = await client().post("/auth/v1/admin/generate_link", headers=_admin_auth_headers(),
+                              json={"type": "magiclink", "email": email})
+    _raise(res)
+    body = res.json()
+    token_hash = (body.get("properties") or {}).get("hashed_token") or body.get("hashed_token")
+    if not token_hash:
+        raise DBError("No sign-in token returned", status=500)
+    res = await client().post("/auth/v1/verify", headers=_headers(),
+                              json={"type": "magiclink", "token_hash": token_hash})
+    _raise(res)
+    return res.json()
