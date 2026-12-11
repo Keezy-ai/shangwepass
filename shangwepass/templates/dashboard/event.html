@@ -18,28 +18,45 @@
     </div>
   </div>
 
-  {% if ev.status == "published" and ev.review_status == "approved" %}
-  <section class="card card-pad" aria-labelledby="share-h">
+  {% if ev.status != "cancelled" %}
+  <section class="card card-pad" aria-labelledby="share-h"{% if not link_live %} style="opacity:.75"{% endif %}>
     <h2 id="share-h" style="font-size:18px;font-family:var(--sans)">Share your ticket link</h2>
+    {% if link_live %}
     <p class="muted small" style="margin-top:4px">Send this link to buyers. It's unique to this event and opens straight to the tickets.</p>
+    {% elif ev.status == "published" %}
+    <p class="small" style="margin-top:4px"><strong>Your link will work once approved.</strong> ShangwePass checks every new event, usually within a day. Until then, people who open it won't see the event.</p>
+    {% else %}
+    <p class="small" style="margin-top:4px"><strong>This will be your event's link.</strong> Click Publish below: it starts working once ShangwePass approves the event.</p>
+    {% endif %}
     <div class="row" style="margin-top:12px;flex-wrap:nowrap">
       <label for="share-url" class="sr-only">Ticket link</label>
-      <input id="share-url" class="input mono" readonly value="{{ share_url }}" onfocus="this.select()">
-      <button type="button" class="btn btn-dark btn-nowrap" id="share-copy">Copy</button>
+      <input id="share-url" class="input mono" readonly value="{{ share_url }}" onfocus="this.select()"{% if not link_live %} disabled{% endif %}>
+      <button type="button" class="btn btn-dark btn-nowrap" id="share-copy"{% if not link_live %} disabled title="Works once approved"{% endif %}>Copy</button>
     </div>
+    {% if link_live %}
     <div class="row" style="margin-top:10px">
       <a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="https://wa.me/?text={{ ('Get your tickets for ' ~ ev.title ~ ' (' ~ (ev.starts_at|event_date) ~ '): ' ~ share_url)|urlencode }}">Share on WhatsApp</a>
       <a class="btn btn-ghost btn-sm" href="{{ share_url }}" target="_blank" rel="noopener">Open the page ↗</a>
     </div>
+    <div class="row" style="margin-top:16px;gap:16px;align-items:center;flex-wrap:nowrap">
+      <img src="/dashboard/events/{{ ev.id }}/poster.png" alt="QR code poster for {{ ev.title }}" width="90" height="120"
+           style="border:1px solid var(--line);border-radius:8px;background:#fff;flex:none" loading="lazy">
+      <div>
+        <p style="font-weight:600">QR code for posters and flyers</p>
+        <p class="muted small">People scan it with their phone camera and land on your ticket page.</p>
+        <a class="btn btn-ghost btn-sm" style="margin-top:8px" href="/dashboard/events/{{ ev.id }}/poster.png" download>Download QR poster (PNG)</a>
+      </div>
+    </div>
+    <script>
+    document.getElementById("share-copy").addEventListener("click", async e => {
+      const input = document.getElementById("share-url"), btn = e.currentTarget;
+      try { await navigator.clipboard.writeText(input.value); }
+      catch { input.select(); try { document.execCommand("copy"); } catch {} }
+      btn.textContent = "Copied"; setTimeout(() => btn.textContent = "Copy", 2000);
+    });
+    </script>
+    {% endif %}
   </section>
-  <script>
-  document.getElementById("share-copy").addEventListener("click", async e => {
-    const input = document.getElementById("share-url"), btn = e.currentTarget;
-    try { await navigator.clipboard.writeText(input.value); }
-    catch { input.select(); try { document.execCommand("copy"); } catch {} }
-    btn.textContent = "Copied"; setTimeout(() => btn.textContent = "Copy", 2000);
-  });
-  </script>
   {% endif %}
 
   <div class="card card-pad row between">

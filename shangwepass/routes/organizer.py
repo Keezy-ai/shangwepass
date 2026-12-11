@@ -10,7 +10,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
-from .. import covers, db, emailer, fmt, otp
+from .. import covers, db, emailer, fmt, otp, poster
 from ..config import settings
 from ..web import check_csrf, clear_session, render, require_user, set_session
 from .public import client_ip
@@ -316,6 +316,7 @@ async def dashboard(request: Request):
         e["capacity"] = sum(t["quantity"] for t in e["ticket_types"])
         s = sales["events"].get(e["id"], {})
         e["sold"], e["revenue"], e["orders"] = s.get("tickets", 0), s.get("revenue", 0), s.get("orders", 0)
+        e["link"], e["link_live"] = event_link(e), link_live(e)
     is_admin = await db.rpc("is_platform_admin", {}, token)
     staff_events = await db.rpc("my_staff_events", {}, token)
     verification = await db.rpc("my_verification", {}, token) if events else None
@@ -445,6 +446,16 @@ async def own_event(request: Request, event_id: str) -> tuple[dict, str]:
     return ev, token
 
 
+def event_link(ev: dict) -> str:
+    """The event's public page: the link organizers send so people can buy tickets."""
+    return f"{settings.app_url}/e/{quote(ev['slug'])}"
+
+
+def link_live(ev: dict) -> bool:
+    """Buyers can open the link and pay only once the event is published and approved."""
+    return ev.get("status") == "published" and ev.get("review_status") == "approved"
+
+
 async def manage_page(request: Request, event_id: str, status_code: int = 200, **extra):
     ev, token = await own_event(request, event_id)
     types, _ = await db.select("ticket_types", {
@@ -473,7 +484,7 @@ async def manage_page(request: Request, event_id: str, status_code: int = 200, *
     except db.DBError:  # fraud.sql not applied yet
         gate = None
     return render(request, "dashboard/event.html", status_code, ev=ev, types=types, orders=orders, staff=staff,
-                  promos=promos, gate=gate, share_url=f"{settings.app_url}/e/{quote(ev['slug'])}",
+                  promos=promos, gate=gate, share_url=event_link(ev), link_live=link_live(ev),
                   stats=stats, refunds=refunds, created=request.query_params.get("created"),
                   saved=request.query_params.get("saved"), cover_failed=request.query_params.get("cover") == "failed",
                   **extra)
@@ -482,6 +493,18 @@ async def manage_page(request: Request, event_id: str, status_code: int = 200, *
 @router.get("/dashboard/events/{event_id}")
 async def manage_event(request: Request, event_id: str):
     return await manage_page(request, event_id)
+
+
+@router.get("/dashboard/events/{event_id}/poster.png")
+async def event_poster(request: Request, event_id: str):
+    """A printable QR code of the ticket link, for flyers and the venue."""
+    ev, _ = await own_event(request, event_id)
+    if not link_live(ev):
+        raise HTTPException(404)
+    png = poster.make(event_link(ev), ev["title"], fmt.event_date(ev["starts_at"]), fmt.place_of_event(ev))
+    return Response(png, media_type="image/png", headers={
+        "Content-Disposition": f'attachment; filename="{ev["slug"][:60]}-tickets-qr.png"',
+        "Cache-Control": "private, no-store"})
 
 
 @router.post("/dashboard/events/{event_id}")

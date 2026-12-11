@@ -55,7 +55,15 @@
       <tbody>
         {% for e in events %}
         <tr>
-          <td><a href="/dashboard/events/{{ e.id }}" style="font-weight:600">{{ e.title }}</a><p class="muted">{{ e.starts_at|event_date }}</p></td>
+          <td><a href="/dashboard/events/{{ e.id }}" style="font-weight:600">{{ e.title }}</a><p class="muted">{{ e.starts_at|event_date }}</p>
+            {% if e.link_live %}
+            <div class="row" style="margin-top:6px;gap:6px">
+              <button type="button" class="btn btn-ghost btn-sm" data-copy-link="{{ e.link }}">Copy link</button>
+              <a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="https://wa.me/?text={{ ('Get your tickets for ' ~ e.title ~ ' (' ~ (e.starts_at|event_date) ~ '): ' ~ e.link)|urlencode }}">WhatsApp</a>
+            </div>
+            {% elif e.status == "published" %}<p class="small muted" style="margin-top:6px">Ticket link works once approved</p>
+            {% elif e.status == "draft" %}<p class="small muted" style="margin-top:6px">Publish to get your ticket link</p>{% endif %}
+          </td>
           <td>{% if e.status == "published" and e.review_status == "pending" %}<span class="pill pill-pending">awaiting approval</span>{% elif e.review_status == "rejected" and e.status == "draft" %}<span class="pill pill-needs_refund">not approved</span>{% else %}<span class="pill pill-{{ e.status }}">{{ e.status }}</span>{% endif %}</td>
           <td class="num">{{ e.sold }} / {{ e.capacity }}<p class="muted small">{{ e.orders }} order{{ "s" if e.orders != 1 }}</p></td>
           <td class="num" style="font-weight:600">{{ e.revenue|money }}</td>
@@ -64,5 +72,14 @@
       </tbody>
     </table>
   </div>
+  <script>
+  document.querySelectorAll("[data-copy-link]").forEach(btn => btn.addEventListener("click", async () => {
+    const url = btn.dataset.copyLink;
+    let ok = false;
+    try { await navigator.clipboard.writeText(url); ok = true; } catch {}
+    if (!ok) prompt("Copy this link:", url);
+    else { btn.textContent = "Copied"; setTimeout(() => btn.textContent = "Copy link", 2000); }
+  }));
+  </script>
 {% endif %}
 {% endblock %}
