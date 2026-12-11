@@ -3,6 +3,7 @@
 Access is checked in the database (public.platform_admins); the functions called
 here refuse anyone who isn't listed there.
 """
+import asyncio
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
@@ -34,19 +35,24 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
                      status_code: int = 200, pay_error: str = "", pay_form: dict | None = None,
                      verify_error: str = "", verify_form: dict | None = None):
     _, token = await require_admin(request)
-    data = await db.rpc("admin_overview", {}, token)
-    pay = await db.rpc("admin_payouts", {}, token)
-    ver = await db.rpc("admin_verifications", {}, token)
-    try:
-        flags = await db.rpc("admin_fraud_flags", {}, token)
-    except db.DBError:  # fraud.sql not applied yet
-        flags = None
+    async def fraud_flags():
+        try:
+            return await db.rpc("admin_fraud_flags", {}, token)
+        except db.DBError:  # fraud.sql not applied yet
+            return None
+
+    async def backup_list():
+        try:
+            return await backups.list_files()
+        except Exception as e:  # noqa: BLE001 - protect.sql not applied yet, or storage unreachable
+            log.warning("Couldn't list backups: %s", e.message if isinstance(e, db.DBError) else type(e).__name__)
+            return None
+
+    # All at once: the page waits for the slowest call, not the sum of them.
+    data, pay, ver, flags, backup_files = await asyncio.gather(
+        db.rpc("admin_overview", {}, token), db.rpc("admin_payouts", {}, token),
+        db.rpc("admin_verifications", {}, token), fraud_flags(), backup_list())
     alert_count = sum(len(v) for v in (flags or {}).values())
-    try:
-        backup_files = await backups.list_files()
-    except Exception as e:  # noqa: BLE001 - protect.sql not applied yet, or storage unreachable
-        log.warning("Couldn't list backups: %s", e.message if isinstance(e, db.DBError) else type(e).__name__)
-        backup_files = None
     q = q.strip().lower()
     if q:
         def hit(row: dict, *keys: str) -> bool:

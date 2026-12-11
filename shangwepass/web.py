@@ -49,7 +49,9 @@ def cdn_cache(response, seconds: int = 30):
     every visitor to the server and database. Browsers still check for a fresh copy each time.
     Only for pages with nothing personal on them: no user, no CSRF token, no order data."""
     response.headers["Cache-Control"] = "public, max-age=0, must-revalidate"
-    response.headers["Vercel-CDN-Cache-Control"] = f"max-age={seconds}, stale-while-revalidate=300"
+    # After the first 30s the CDN still answers at once with the copy it has and refreshes it in the
+    # background, so visitors don't wait for a sleeping server. Checkout always uses fresh data.
+    response.headers["Vercel-CDN-Cache-Control"] = f"max-age={seconds}, stale-while-revalidate=86400"
     return response
 
 

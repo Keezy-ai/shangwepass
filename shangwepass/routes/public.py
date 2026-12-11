@@ -1,4 +1,5 @@
 """Pages and APIs for ticket buyers, plus the M-Pesa callback."""
+import asyncio
 import hmac
 import logging
 import re
@@ -81,10 +82,9 @@ async def home(request: Request, q: str = "", city: str = "", when: str = "", ca
         params["city"] = f"ilike.{city}"
     if cat:
         params["category"] = f"eq.{cat}"
-    events, _ = await db.select("events", params)
-    # Cities and categories with upcoming events, for the filters
-    all_upcoming, _ = await db.select("events", {
-        "select": "city,category", "status": "eq.published", "starts_at": f"gte.{date_window('')[0].isoformat()}", "limit": "500"})
+    # The events, and the cities and categories with upcoming events (for the filters), fetched together
+    (events, _), (all_upcoming, _) = await asyncio.gather(db.select("events", params), db.select("events", {
+        "select": "city,category", "status": "eq.published", "starts_at": f"gte.{date_window('')[0].isoformat()}", "limit": "500"}))
     cities = sorted({(e["city"] or "").strip().title() for e in all_upcoming if (e["city"] or "").strip()})
     present = {e.get("category") for e in all_upcoming} | {cat}
 

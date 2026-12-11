@@ -1,4 +1,5 @@
 """Organizer pages: sign-in, dashboard, event and ticket management, check-in, exports."""
+import asyncio
 import csv
 import io
 import random
@@ -307,19 +308,19 @@ async def new_password(request: Request):
 @router.get("/dashboard")
 async def dashboard(request: Request):
     user, token = require_user(request)
-    events, _ = await db.select("events", {
-        "select": "id,slug,title,starts_at,status,review_status,ticket_types(quantity)",
-        "organizer_id": f"eq.{user['id']}", "order": "starts_at.desc",
-    }, token)
-    sales = await db.rpc("organizer_sales", {}, token)
+    (events, _), sales, is_admin, staff_events, verification = await asyncio.gather(
+        db.select("events", {
+            "select": "id,slug,title,starts_at,status,review_status,ticket_types(quantity)",
+            "organizer_id": f"eq.{user['id']}", "order": "starts_at.desc",
+        }, token),
+        db.rpc("organizer_sales", {}, token), db.rpc("is_platform_admin", {}, token),
+        db.rpc("my_staff_events", {}, token), db.rpc("my_verification", {}, token))
     for e in events:
         e["capacity"] = sum(t["quantity"] for t in e["ticket_types"])
         s = sales["events"].get(e["id"], {})
         e["sold"], e["revenue"], e["orders"] = s.get("tickets", 0), s.get("revenue", 0), s.get("orders", 0)
         e["link"], e["link_live"] = event_link(e), link_live(e)
-    is_admin = await db.rpc("is_platform_admin", {}, token)
-    staff_events = await db.rpc("my_staff_events", {}, token)
-    verification = await db.rpc("my_verification", {}, token) if events else None
+    verification = verification if events else None
     return render(request, "dashboard/index.html", events=events, totals=sales["totals"], is_admin=is_admin,
                   staff_events=staff_events, verification=verification)
 
@@ -458,31 +459,32 @@ def link_live(ev: dict) -> bool:
 
 async def manage_page(request: Request, event_id: str, status_code: int = 200, **extra):
     ev, token = await own_event(request, event_id)
-    types, _ = await db.select("ticket_types", {
-        "event_id": f"eq.{event_id}", "order": "sort_order",
-        "select": "id,name,description,price_kes,quantity,sold,max_per_order,sales_end_at",
-    }, token)
-    orders, _ = await db.select("orders", {
-        "event_id": f"eq.{event_id}", "order": "created_at.desc", "limit": "300",
-        "select": "id,buyer_name,buyer_email,buyer_phone,total_kes,status,mpesa_receipt,created_at,"
-                  "failure_reason,order_items(quantity,ticket_types(name))",
-    }, token)
-    sales = await db.rpc("organizer_sales", {"p_event_id": event_id}, token)
+    async def optional(fn: str):
+        try:
+            return await db.rpc(fn, {"p_event_id": event_id}, token)
+        except db.DBError:  # promo.sql / fraud.sql not applied yet: the rest of the page still works
+            return None
+
+    # All at once: the page waits for the slowest call, not the sum of them.
+    (types, _), (orders, _), sales, staff, promos, gate = await asyncio.gather(
+        db.select("ticket_types", {
+            "event_id": f"eq.{event_id}", "order": "sort_order",
+            "select": "id,name,description,price_kes,quantity,sold,max_per_order,sales_end_at",
+        }, token),
+        db.select("orders", {
+            "event_id": f"eq.{event_id}", "order": "created_at.desc", "limit": "300",
+            "select": "id,buyer_name,buyer_email,buyer_phone,total_kes,status,mpesa_receipt,created_at,"
+                      "failure_reason,order_items(quantity,ticket_types(name))",
+        }, token),
+        db.rpc("organizer_sales", {"p_event_id": event_id}, token),
+        db.rpc("list_event_staff", {"p_event_id": event_id}, token),
+        optional("list_promo_codes"), optional("event_gate_log"))
     stats = dict(sales["totals"], pending=sum(1 for o in orders if o["status"] == "pending"))
     for t in types:
         s = sales["types"].get(t["id"], {})
         t["paid"], t["earned"] = s.get("tickets", 0), s.get("revenue", 0)
         t["held"] = max(0, t["sold"] - t["paid"])
     refunds = [o for o in orders if o["status"] == "needs_refund"]
-    staff = await db.rpc("list_event_staff", {"p_event_id": event_id}, token)
-    try:
-        promos = await db.rpc("list_promo_codes", {"p_event_id": event_id}, token)
-    except db.DBError:  # promo.sql not applied yet: the rest of the page still works
-        promos = None
-    try:
-        gate = await db.rpc("event_gate_log", {"p_event_id": event_id}, token)
-    except db.DBError:  # fraud.sql not applied yet
-        gate = None
     return render(request, "dashboard/event.html", status_code, ev=ev, types=types, orders=orders, staff=staff,
                   promos=promos, gate=gate, share_url=event_link(ev), link_live=link_live(ev),
                   stats=stats, refunds=refunds, created=request.query_params.get("created"),
