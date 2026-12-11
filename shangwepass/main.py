@@ -39,7 +39,7 @@ async def http_error(request: Request, exc: HTTPException):
         return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
     if not hasattr(request.state, "csrf"):
         request.state.csrf = ""
-    title = "Page not found" if exc.status_code == 404 else "Something went wrong"
+    title = {404: "Page not found", 403: "No access"}.get(exc.status_code, "Something went wrong")
     detail = "That page doesn't exist or the link is wrong." if exc.status_code == 404 else exc.detail
     return render(request, "error.html", exc.status_code, title=title, detail=detail)
 

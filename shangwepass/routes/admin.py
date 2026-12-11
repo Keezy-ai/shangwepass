@@ -22,7 +22,7 @@ log = logging.getLogger("shangwepass.admin")
 async def require_admin(request: Request) -> tuple[dict, str]:
     user, token = require_user(request)
     if not await db.rpc("is_platform_admin", {}, token):
-        raise HTTPException(404)
+        raise HTTPException(403, "This account doesn't have admin access. Sign out, then sign in with the admin account.")
     return user, token
 
 

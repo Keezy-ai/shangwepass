@@ -1,9 +1,18 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf_field, errors with context %}
-{% block title %}Organizer sign in · ShangwePass{% endblock %}
+{% set admin_login = next.startswith("/admin") %}
+{% block title %}{{ "Admin sign in" if admin_login else "Organizer sign in" }} · ShangwePass{% endblock %}
 {% block head %}<meta name="robots" content="noindex">{% endblock %}
 {% block content %}
 <div class="wrap login-layout">
+  {% if admin_login %}
+  <div>
+    <p class="eyebrow">ShangwePass admin</p>
+    <h1 style="margin-top:12px;font-size:40px">Admin sign in</h1>
+    <p class="muted" style="margin-top:12px">Approve events and organizers, see every order and payout, and handle alerts.
+      Only accounts given admin access can open it. Use your admin email and password: we'll email you a code to finish signing in.</p>
+  </div>
+  {% else %}
   <div>
     <p class="eyebrow">For organizers</p>
     <h1 style="margin-top:12px;font-size:40px">Sell tickets. Get paid by M-Pesa. Scan at the gate.</h1>
@@ -14,10 +23,11 @@
       <li>✓ Check guests in with your phone camera</li>
     </ul>
   </div>
+  {% endif %}
   <div class="card card-pad">
     <div class="tabs">
       <a href="/login?next={{ next|urlencode }}" class="{{ 'on' if mode == 'in' }}">Sign in</a>
-      <a href="/login?next={{ next|urlencode }}&mode=up" class="{{ 'on' if mode == 'up' }}" id="tab-up">Create account</a>
+      {% if not admin_login %}<a href="/login?next={{ next|urlencode }}&mode=up" class="{{ 'on' if mode == 'up' }}" id="tab-up">Create account</a>{% endif %}
     </div>
     <form method="post" action="/login" class="stack">
       {{ csrf_field() }}
