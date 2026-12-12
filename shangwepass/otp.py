@@ -126,6 +126,34 @@ def session_id(access_token: str) -> str | None:
         return None
 
 
+LINK_METHODS = {"otp", "magiclink", "recovery", "email/signup", "email_change", "invite"}
+LINK_MAX_AGE = 60 * 60  # an emailed link must have been opened within the last hour
+
+
+def _claims(access_token: str) -> dict:
+    try:
+        payload = access_token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        data = json.loads(base64.urlsafe_b64decode(payload))
+        return data if isinstance(data, dict) else {}
+    except (IndexError, ValueError, AttributeError):
+        return {}
+
+
+def from_email_link(access_token: str) -> bool:
+    """True only for a session made by opening an emailed link (confirm, reset, magic link).
+    A session made with just a password (e.g. straight from the Supabase API) is refused:
+    otherwise a stolen password could skip the emailed code."""
+    amr = _claims(access_token).get("amr")
+    if not isinstance(amr, list) or not amr:
+        return False
+    methods = {a.get("method") for a in amr if isinstance(a, dict)}
+    if "password" in methods or not methods & LINK_METHODS:
+        return False
+    newest = max((a.get("timestamp") or 0) for a in amr if isinstance(a, dict) and a.get("method") in LINK_METHODS)
+    return isinstance(newest, (int, float)) and time.time() - newest < LINK_MAX_AGE
+
+
 async def mark_verified(access_token: str, user_id: str) -> None:
     """This session passed a code or an emailed link: the database lets it in."""
     sid = session_id(access_token)

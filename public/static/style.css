@@ -87,6 +87,7 @@ textarea.input { resize: vertical; }
 .form-grid { display: grid; gap: 18px; }
 @media (min-width: 640px) { .cols-2 { grid-template-columns: 1fr 1fr; } .cols-3 { grid-template-columns: repeat(3, 1fr); } }
 .span-all { grid-column: 1 / -1; }
+@media (min-width: 640px) { .span-2 { grid-column: span 2; } }
 
 /* alerts & pills */
 .alert { border-radius: 12px; padding: 10px 14px; font-size: 14px; }
@@ -202,6 +203,10 @@ details.tt-edit > summary::-webkit-details-marker { display: none; }
 @media (min-width: 860px) { .login-layout { grid-template-columns: 1fr 1fr; align-items: center; } }
 .tabs { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; margin-bottom: 24px; border-radius: 99px; background: var(--cream); }
 .tabs a { padding: 8px; border-radius: 99px; text-align: center; text-decoration: none; font-weight: 600; font-size: 14px; color: var(--ink-soft); }
+/* Many tabs (admin): one scrollable row on phones instead of a page wider than the screen. */
+.tabs-many { display: flex; overflow-x: auto; border-radius: 14px; scrollbar-width: none; }
+.tabs-many a { flex: 0 0 auto; padding: 8px 14px; white-space: nowrap; }
+@media (min-width: 900px) { .tabs-many { display: grid; grid-template-columns: repeat(7, auto); } }
 .tabs a.on { background: var(--paper); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .checklist { list-style: none; padding: 0; margin: 24px 0 0; color: var(--ink-soft); }
 .checklist li { margin-top: 8px; }

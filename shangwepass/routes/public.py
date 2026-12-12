@@ -187,7 +187,7 @@ async def checkout(request: Request, slug: str):
     elif order["status"] == "pending":
         try:
             await request_payment(order["order_id"])
-        except (MpesaError, db.DBError) as e:
+        except Exception as e:  # noqa: BLE001 - never lose the order page: its link is the buyer's only key
             # Tickets stay held; the buyer can resend the prompt from the order page.
             log.error("STK push failed for %s: %s", order["order_id"], e)
     return RedirectResponse(f"/orders/{order['order_id']}?t={order['access_token']}", status_code=303)
@@ -340,15 +340,18 @@ async def service_worker():
 
 
 @router.get("/api/keepalive")
-async def keepalive():
+async def keepalive(request: Request):
     """Hit once a day by the Vercel cron in vercel.json. A real database read keeps the free
     Supabase project from pausing after a quiet week, which would break every shared link."""
     await db.select("events", {"select": "id", "limit": "1"})
     # The same daily visit takes the nightly backup and emails any fraud alerts nobody was told about.
-    # Both are safe to trigger from outside: the database lets each run only once per window.
-    backup = await backups.run()
-    alerts = await emailer.check_alerts()
-    return JSONResponse({"ok": True, "backup": backup, "alerts": alerts}, headers={"Cache-Control": "no-store"})
+    # With CRON_SECRET set, only Vercel's cron can start them (so outsiders can't move the backup time).
+    sent = request.headers.get("authorization", "")
+    if settings.cron_secret and not hmac.compare_digest(sent, f"Bearer {settings.cron_secret}"):
+        return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+    await backups.run()
+    await emailer.check_alerts()
+    return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/offline")
@@ -366,7 +369,9 @@ async def order_page(request: Request, order_id: str, t: str = "", msg: str = ""
         await reconcile(order_id)
         order = await fetch_order(order_id, t)
     messages = {"resent": "We sent a new M-Pesa prompt to your phone.",
-                "resend_failed": "We couldn't reach M-Pesa. Wait a moment and try again."}
+                "resend_failed": "We couldn't reach M-Pesa. Wait a moment and try again.",
+                "too_soon": "We just sent a prompt. Check your phone, or wait a minute before asking for another.",
+                "resend_limit": "We've sent the most prompts we can for this order. Please start a new order."}
     ticket_url = f"{settings.app_url}/orders/{quote(str(order['id']))}?t={quote(str(t))}"
     response = render(request, "order.html", order=order, token=t, message=messages.get(msg), ticket_url=ticket_url,
                       place=place_of(order["event"]), now_ms=now_ms(), can_send=can_send(order["event"]))
@@ -467,7 +472,13 @@ async def retry_payment(order_id: str, t: str = Form("")):
     try:
         await request_payment(order_id)
         msg = "resent"
-    except (MpesaError, db.DBError) as e:
+    except MpesaError as e:
+        if str(e) in ("RESEND_TOO_SOON", "RESEND_LIMIT"):
+            msg = "too_soon" if str(e) == "RESEND_TOO_SOON" else "resend_limit"
+        else:
+            log.error("Resend failed for %s: %s", order_id, e)
+            msg = "resend_failed"
+    except Exception as e:  # noqa: BLE001
         log.error("Resend failed for %s: %s", order_id, e)
         msg = "resend_failed"
     return RedirectResponse(f"/orders/{order_id}?t={t}&msg={msg}", status_code=303)

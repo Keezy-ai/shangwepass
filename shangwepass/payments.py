@@ -23,6 +23,17 @@ async def request_payment(order_id: str) -> str:
     if parse_dt(order["expires_at"]) < datetime.now(timezone.utc):
         raise mpesa.MpesaError("This order has expired. Please start again.")
 
+    # At most 4 prompts per order, a minute apart: stops anyone spamming a phone with prompts.
+    try:
+        await db.rpc("claim_payment_prompt", {"p_order_id": order_id}, admin=True)
+    except db.DBError as e:
+        if "RESEND_TOO_SOON" in e.message:
+            raise mpesa.MpesaError("RESEND_TOO_SOON") from None
+        if "RESEND_LIMIT" in e.message:
+            raise mpesa.MpesaError("RESEND_LIMIT") from None
+        if "ORDER_NOT_PENDING" in e.message:
+            raise mpesa.MpesaError("This order can no longer be paid.") from None
+        raise
     if settings.mode == "mock":
         checkout_id = f"mock_{uuid.uuid4()}"
     else:
@@ -63,10 +74,16 @@ async def reconcile(order_id: str) -> None:
     o = await db.select_one("orders", {
         "id": f"eq.{order_id}", "select": "status,total_kes,mpesa_checkout_request_id,created_at",
     }, admin=True)
-    if not o or o["status"] != "pending" or not o["mpesa_checkout_request_id"]:
+    if not o or not o["mpesa_checkout_request_id"]:
         return
-    if time.time() - parse_dt(o["created_at"]).timestamp() < 25:  # give the buyer time to type the PIN
+    age = time.time() - parse_dt(o["created_at"]).timestamp()
+    # Pending orders, and orders that expired while the payment was on its way (callback lost).
+    if not (o["status"] == "pending" or (o["status"] == "expired" and age < 2 * 3600)):
         return
+    if age < 25:  # give the buyer time to type the PIN
+        return
+    if not await db.rpc("claim_stk_query", {"p_order_id": order_id}, admin=True):
+        return  # asked Safaricom less than 10 seconds ago
     try:
         state, reason = await mpesa.stk_query(o["mpesa_checkout_request_id"])
     except Exception as e:  # network trouble: try again on the next poll
@@ -74,6 +91,6 @@ async def reconcile(order_id: str) -> None:
         return
     if state == "paid":
         await mark_paid(o["mpesa_checkout_request_id"], None, o["total_kes"])
-    elif state == "failed":
+    elif state == "failed" and o["status"] == "pending":
         await db.rpc("mark_order_failed", {"p_checkout_request_id": o["mpesa_checkout_request_id"],
                                            "p_reason": reason or "Payment was not completed"}, admin=True)

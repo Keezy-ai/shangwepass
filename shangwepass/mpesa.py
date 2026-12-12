@@ -53,10 +53,10 @@ async def _access_token(client: httpx.AsyncClient) -> str:
             detail = res.text[:200]
         def shape(v: str) -> str:  # length and character kinds only, never the value
             return f"{len(v)} chars, {'letters/digits only' if v.isalnum() else 'has other characters'}"
-        works_on = await which_environment()  # tells sandbox keys from live keys; never logs the keys
+        # (the slower sandbox-vs-live diagnosis runs only from the admin "Check M-Pesa keys" button)
         raise MpesaError(f"M-Pesa sign-in failed ({res.status_code}): {detail or 'no details'} "
                          f"[key: {shape(settings.mpesa_consumer_key)}; secret: {shape(settings.mpesa_consumer_secret)}; "
-                         f"keys accepted by: {works_on}; site mode: {settings.mode}]")
+                         f"site mode: {settings.mode}]")
     body = res.json()
     _token = (body["access_token"], time.time() + int(body.get("expires_in", 3599)) - 60)
     return _token[0]
@@ -88,7 +88,17 @@ def callback_url() -> str:
 
 
 async def stk_push(phone: str, amount: int, reference: str, description: str) -> str:
-    """Sends the payment prompt to the buyer's phone. Returns the CheckoutRequestID."""
+    """Sends the payment prompt to the buyer's phone. Returns the CheckoutRequestID.
+    Network trouble or an odd reply always comes back as MpesaError, never as a crash."""
+    try:
+        return await _stk_push(phone, amount, reference, description)
+    except MpesaError:
+        raise
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+        raise MpesaError(f"M-Pesa unreachable or gave an odd reply: {type(e).__name__}") from None
+
+
+async def _stk_push(phone: str, amount: int, reference: str, description: str) -> str:
     ts = _timestamp()
     async with httpx.AsyncClient(timeout=30) as client:
         res = await client.post(

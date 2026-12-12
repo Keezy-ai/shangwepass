@@ -107,7 +107,7 @@
   </details>
 
   <div class="row between" style="margin-top:32px">
-    <div class="tabs" style="grid-template-columns:repeat(7,auto);margin:0">
+    <div class="tabs tabs-many" style="margin:0">
       <a href="/admin?tab=approvals" class="{{ 'on' if tab == 'approvals' }}">Approvals ({{ d.review|length }})</a>
       <a href="/admin?tab=events" class="{{ 'on' if tab == 'events' }}">Events ({{ d.events|length }})</a>
       <a href="/admin?tab=organizers" class="{{ 'on' if tab == 'organizers' }}">Organizers ({{ d.organizers|length }})</a>
@@ -215,7 +215,7 @@
           <td class="small">{{ vr.reviewed_at|event_date if vr.reviewed_at else "—" }}{% if vr.reviewed_by_email %}<p class="muted">by {{ vr.reviewed_by_email }}</p>{% endif %}</td>
           <td class="num">{% if vr.status == "verified" %}
             <form method="post" action="/admin/verifications/{{ vr.user_id }}" class="row"
-                  onsubmit="return confirm('Revoke this verification? Payouts to this organizer will be blocked until they are verified again.')">{{ csrf_field() }}
+                  data-confirm="Revoke this verification? Payouts to this organizer will be blocked until they are verified again.">{{ csrf_field() }}
               <input type="hidden" name="decision" value="rejected">
               <input class="input" name="note" maxlength="500" required placeholder="Reason" style="width:140px">
               <button class="btn btn-ghost btn-sm btn-danger">Revoke</button></form>{% endif %}</td>
@@ -310,16 +310,16 @@
         </table>
         {% set pf = pay_form if pay_form.organizer_id == o.organizer_id else {} %}
         <form method="post" action="/admin/payouts" class="row" style="margin-top:12px;flex-wrap:wrap;align-items:flex-end"
-              onsubmit="return confirm('Record this payout to {{ o.email }}? Only do this after the money has been sent.')">{{ csrf_field() }}
+              data-confirm="Record this payout to {{ o.email }}? Only do this after the money has been sent.">{{ csrf_field() }}
           <input type="hidden" name="organizer_id" value="{{ o.organizer_id }}">
           <div><label class="small" for="amt-{{ loop.index }}">Amount (KES)</label>
             <input class="input" id="amt-{{ loop.index }}" name="amount" inputmode="numeric" required style="width:120px" value="{{ pf.amount or ([o.due_now, 0]|max or '') }}"></div>
           <div><label class="small" for="m-{{ loop.index }}">Method</label>
             <select class="input" id="m-{{ loop.index }}" name="method">{% for k, v in [("mpesa", "M-Pesa"), ("bank", "Bank"), ("other", "Other")] %}<option value="{{ k }}"{% if pf.method == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
           <div><label class="small" for="ref-{{ loop.index }}">Reference</label>
-            <input class="input" id="ref-{{ loop.index }}" name="reference" required maxlength="100" placeholder="M-Pesa code, e.g. QK12ABC345" style="width:200px" value="{{ pf.reference or '' }}"></div>
+            <input class="input" id="ref-{{ loop.index }}" name="reference" required maxlength="60" placeholder="M-Pesa code, e.g. QK12ABC345" style="width:200px" value="{{ pf.reference or '' }}"></div>
           <div style="flex:1;min-width:160px"><label class="small" for="note-{{ loop.index }}">Note (optional)</label>
-            <input class="input" id="note-{{ loop.index }}" name="note" maxlength="500" value="{{ pf.note or '' }}"></div>
+            <input class="input" id="note-{{ loop.index }}" name="note" maxlength="300" value="{{ pf.note or '' }}"></div>
           {% if o.verified %}<button class="btn btn-primary">Record payout</button>
           {% else %}<button class="btn btn-primary" disabled title="Verify this organizer first">Record payout</button>
           <p class="small" style="flex-basis:100%;color:var(--flame-dark)">You can't pay this organizer until their identity is verified.
@@ -345,7 +345,7 @@
           <td>{{ {"mpesa": "M-Pesa", "bank": "Bank", "other": "Other"}[p.method] }}</td>
           <td class="mono small">{{ p.reference }}</td>
           <td class="num" style="font-weight:600">{{ p.amount|money }}</td>
-          <td class="num"><form method="post" action="/admin/payouts/{{ p.id }}/delete" onsubmit="return confirm('Remove this payout record? Use this only if it was entered by mistake.')">{{ csrf_field() }}
+          <td class="num"><form method="post" action="/admin/payouts/{{ p.id }}/delete" data-confirm="Remove this payout record? Use this only if it was entered by mistake.">{{ csrf_field() }}
             <button class="btn btn-ghost btn-sm btn-danger">Undo</button></form></td>
         </tr>
       {% else %}
@@ -371,7 +371,7 @@
           <td class="num">
             {% if e.status != "cancelled" %}
             <form method="post" action="/admin/events/{{ e.id }}/status"
-                  onsubmit="return confirm('{{ 'Hide this event from the public?' if e.status == 'published' else 'Put this event back on sale?' }}')">
+                  data-confirm="{{ 'Hide this event from the public?' if e.status == 'published' else 'Put this event back on sale?' }}">
               {{ csrf_field() }}
               <input type="hidden" name="status" value="{{ 'draft' if e.status == 'published' else 'published' }}">
               <button class="btn btn-ghost btn-sm {{ 'btn-danger' if e.status == 'published' }}">{{ "Hide" if e.status == "published" else "Publish" }}</button>
@@ -394,7 +394,7 @@
             {% if o.is_admin %}<span class="pill pill-dark">admin</span>{% endif %}
             {% if not o.confirmed %}<span class="pill pill-pending">email not confirmed</span>
             <form method="post" action="/admin/organizers/{{ o.id }}/confirm" style="display:inline">{{ csrf_field() }}
-              <button class="btn btn-ghost btn-sm" onclick="return confirm('Confirm {{ o.email }} without the email link? Only do this if you know this person.')">Confirm</button></form>{% endif %}</td>
+              <button class="btn btn-ghost btn-sm" data-confirm-click="Confirm {{ o.email }} without the email link? Only do this if you know this person.">Confirm</button></form>{% endif %}</td>
           <td class="small">{{ o.created_at|event_date(False) }}</td>
           <td class="small">{{ o.last_sign_in_at|event_date if o.last_sign_in_at else "Never" }}</td>
           <td class="num">{{ o.events }}</td>
@@ -421,7 +421,7 @@
           <td class="small">{{ o.created_at|event_date }}</td>
           <td class="num">
             {% if o.status == "paid" %}
-            <form method="post" action="/admin/orders/{{ o.id }}/sms" onsubmit="return confirm('Text the ticket link to {{ o.buyer_phone }} again?')">{{ csrf_field() }}
+            <form method="post" action="/admin/orders/{{ o.id }}/sms" data-confirm="Text the ticket link to {{ o.buyer_phone }} again?">{{ csrf_field() }}
               <button class="btn btn-ghost btn-sm">Resend SMS</button></form>
             {% if o.sms_error %}<p class="small" style="color:var(--flame-dark)">SMS failed: {{ o.sms_error }}</p>
             {% elif o.sms_sent_at %}<p class="muted small">SMS sent {{ o.sms_sent_at|time_only }}</p>{% endif %}

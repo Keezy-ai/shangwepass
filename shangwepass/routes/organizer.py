@@ -21,6 +21,9 @@ router = APIRouter()
 log = logging.getLogger("shangwepass")
 
 
+EMAIL_OK = re.compile(r"^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$")
+
+
 def safe_next(value: str | None) -> str:
     ok = (value and value.startswith("/") and not value.startswith(("//", "/\\"))
           and "\\" not in value and not any(ord(c) < 32 for c in value))
@@ -88,6 +91,7 @@ async def login(request: Request):
 # ---------------- Email codes (supabase/otp.sql, shangwepass/otp.py) ----------------
 
 TOO_MANY = "Too many wrong tries. Wait 15 minutes, then try again."
+TOO_MANY_EMAILS = "Too many requests from this connection. Wait 15 minutes, then try again."
 CODE_SENT_FAIL = "We couldn't send your code just now. Try again in a minute, or contact us."
 CODE_LIMIT = "We've sent you 5 codes in the last hour. Use the newest one, or wait an hour."
 
@@ -111,7 +115,7 @@ async def start_code(request: Request, user_id: str, email: str, purpose: str, n
 async def login_with_code(request: Request, nxt: str, mode: str, email: str, password: str):
     ip = client_ip(request)
     email = email.lower()
-    if "@" not in email or len(email) > 200:
+    if not EMAIL_OK.match(email) or len(email) > 200:
         return render(request, "login.html", 400, next=nxt, mode=mode, email=email, error="Enter a valid email address.")
     if await otp.blocked("password", ip, email):
         return render(request, "login.html", 429, next=nxt, mode=mode, email=email, error=TOO_MANY)
@@ -120,6 +124,10 @@ async def login_with_code(request: Request, nxt: str, mode: str, email: str, pas
         if len(password) < 8:
             return render(request, "login.html", 400, next=nxt, mode="up", email=email,
                           error="Use at least 8 characters for your password.")
+        # Every sign-up sends an email: limit how many one connection can start.
+        if await otp.blocked("signup", ip, email):
+            return render(request, "login.html", 429, next=nxt, mode="up", email=email, error=TOO_MANY_EMAILS)
+        await otp.failed("signup", ip, email)
         try:
             user = await db.admin_create_user(email, password)
         except db.DBError as e:
@@ -205,6 +213,11 @@ async def resend_confirmation(request: Request):
     form = await request.form()
     check_csrf(request, form.get("csrf"))
     email = str(form.get("email", "")).strip()[:200]
+    ip = client_ip(request)
+    if await otp.blocked("reset", ip, email):
+        return render(request, "login.html", 429, mode="in", next="/dashboard", email=email, unconfirmed=True,
+                      error=TOO_MANY_EMAILS)
+    await otp.failed("reset", ip, email)
     try:
         if "@" in email:
             await db.resend_confirmation(email, f"{settings.app_url}/auth/callback")
@@ -227,6 +240,9 @@ async def logout(request: Request):
     request.state.signed_out = True
     res = RedirectResponse("/", status_code=303)
     clear_session(res)
+    # Saved copies of signed-in pages (e.g. the offline scanner) go too. Not "storage": a gate
+    # phone may still hold scans waiting to upload; the page script removes the ticket list itself.
+    res.headers["Clear-Site-Data"] = '"cache"'
     return res
 
 
@@ -238,17 +254,29 @@ async def auth_callback(request: Request):
 
 @router.post("/auth/session")
 async def auth_session(request: Request):
-    body = await request.json()
     check_csrf(request, request.headers.get("x-csrf-token"))
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        return JSONResponse({"ok": False}, status_code=400)
     access, refresh = body.get("access_token"), body.get("refresh_token")
+    if not isinstance(access, str) or not isinstance(refresh, str):
+        return JSONResponse({"ok": False}, status_code=400)
     user = await db.get_user(access) if access and refresh else None
     if not user:
         return JSONResponse({"ok": False}, status_code=400)
     if otp.enabled():  # an emailed link proves the email, like a code does
+        if not otp.from_email_link(access):  # a password-only session must go through the code
+            return JSONResponse({"ok": False}, status_code=400)
         await otp.mark_verified(access, user["id"])
     res = JSONResponse({"ok": True})
-    set_session(res, {"access_token": access, "refresh_token": refresh,
-                      "expires_in": int(body.get("expires_in") or 3600)})
+    try:
+        expires_in = max(60, min(int(body.get("expires_in") or 3600), 3600))
+    except (TypeError, ValueError):
+        expires_in = 3600
+    set_session(res, {"access_token": access, "refresh_token": refresh, "expires_in": expires_in})
     return res
 
 
@@ -266,6 +294,10 @@ async def forgot(request: Request):
     email = str(form.get("email", "")).strip()[:200]
     if "@" not in email:
         return render(request, "forgot.html", 400, email=email, error="Enter the email you signed up with.")
+    ip = client_ip(request)
+    if await otp.blocked("reset", ip, email):
+        return render(request, "forgot.html", 429, email=email, error=TOO_MANY_EMAILS)
+    await otp.failed("reset", ip, email)
     try:
         await db.send_password_reset(email, f"{settings.app_url}/auth/callback")
     except db.DBError as e:
@@ -458,8 +490,10 @@ def link_live(ev: dict) -> bool:
     return ev.get("status") == "published" and ev.get("review_status") == "approved"
 
 
-async def manage_page(request: Request, event_id: str, status_code: int = 200, **extra):
+async def manage_page(request: Request, event_id: str, status_code: int = 200, typed: dict | None = None, **extra):
     ev, token = await own_event(request, event_id)
+    if typed:  # a save failed: show what the organizer typed, not the saved values
+        ev = {**ev, **{k: v for k, v in typed.items() if v is not None}}
     async def optional(fn: str):
         try:
             return await db.rpc(fn, {"p_event_id": event_id}, token)
@@ -518,7 +552,8 @@ async def save_event(request: Request, event_id: str):
     fields, error = event_fields(form)
     jpeg, cover_error = prepare_cover(await read_cover(form))
     if error or cover_error:
-        return await manage_page(request, event_id, 400, details_error=error or cover_error)
+        return await manage_page(request, event_id, 400, typed=form_as_event(form),
+                                 details_error=error or cover_error)
     if jpeg:
         url = await store_cover(event_id, jpeg)
         if not url:
@@ -608,7 +643,8 @@ async def delete_ticket_type(request: Request, event_id: str, tt_id: str):
         deleted = []
     if not deleted:
         return await manage_page(request, event_id, 400,
-                                 tt_error="Ticket types with sales can't be deleted. Lower the quantity to the number sold instead.")
+                                 tt_error="This ticket type has orders (paid, unpaid or expired attempts), so it can't be deleted. "
+                                          "To stop selling it, lower its quantity to the number already sold.")
     return RedirectResponse(f"/dashboard/events/{event_id}?saved=tickets#tickets", status_code=303)
 
 
@@ -647,7 +683,12 @@ async def offline_pack(request: Request, event_id: str):
 async def check_in(request: Request, event_id: str):
     _, token = require_user(request)
     check_csrf(request, request.headers.get("x-csrf-token"))
-    body = await request.json()
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        return JSONResponse({"result": "error", "message": "Bad request."}, status_code=400)
     code = str(body.get("code", ""))[:64]  # a moving QR is "<code>.<counter>.<signature>"
     scanned_at = body.get("scanned_at")  # set for scans made offline and sent now: when they happened (ms)
     try:
@@ -657,10 +698,17 @@ async def check_in(request: Request, event_id: str):
                                   {"p_event_id": event_id, "p_code": code, "p_scanned_at": when}, token)
         else:
             result = await db.rpc("check_in_ticket", {"p_event_id": event_id, "p_code": code}, token)
-    except (ValueError, OverflowError, OSError):
-        return JSONResponse({"result": "error", "message": "Bad scan time."}, status_code=400)
+    except (ValueError, TypeError, OverflowError, OSError):
+        return JSONResponse({"result": "bad_time", "message": "Bad scan time."})
     except db.DBError as e:
-        return JSONResponse({"result": "error", "message": fmt.friendly_error(e.message)}, status_code=400)
+        # Definite answers the scanner can file; anything else is temporary and the scan is kept for later.
+        if "BAD_SCAN_TIME" in e.message:
+            return JSONResponse({"result": "bad_time", "message": fmt.friendly_error(e.message)})
+        if "NOT_YOUR_EVENT" in e.message:
+            return JSONResponse({"result": "not_allowed", "message": fmt.friendly_error(e.message)})
+        log.error("Check-in failed for %s: %s", event_id, e.message)
+        return JSONResponse({"result": "error", "message": "Couldn't reach the ticket list. Try again."},
+                            status_code=503)
     if result.get("checked_in_at"):
         result["checked_in_time"] = fmt.time_only(result["checked_in_at"])
     if result.get("result") != "ok":  # only refused tickets can start a gate alert; keeps good scans fast

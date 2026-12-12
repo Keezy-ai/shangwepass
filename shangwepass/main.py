@@ -56,3 +56,16 @@ async def db_error(request: Request, exc: db.DBError):
         request.state.csrf = ""
     return render(request, "error.html", 500, title="Something went wrong",
                   detail="We couldn't load this page. Please try again in a moment.")
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception):
+    """Anything unplanned: log it and show the normal error page, never a bare server error."""
+    logging.getLogger("shangwepass").exception("Unexpected error on %s", request.url.path)
+    if request.url.path.startswith("/api/"):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"error": "Something went wrong"}, status_code=500)
+    if not hasattr(request.state, "csrf"):
+        request.state.csrf = ""
+    return render(request, "error.html", 500, title="Something went wrong",
+                  detail="We couldn't load this page. Please try again in a moment.")

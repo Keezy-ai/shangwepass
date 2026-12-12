@@ -73,11 +73,11 @@
         <form method="post" action="/dashboard/events/{{ ev.id }}/status">{{ csrf_field() }}<input type="hidden" name="status" value="published">
           <button class="btn btn-primary">{{ "Re-open sales" if ev.status == "cancelled" else ("Publish again" if ev.review_status == "rejected" else "Publish") }}</button></form>
       {% else %}
-        <form method="post" action="/dashboard/events/{{ ev.id }}/status" onsubmit="return confirm('Hide this event and pause sales?')">{{ csrf_field() }}<input type="hidden" name="status" value="draft">
+        <form method="post" action="/dashboard/events/{{ ev.id }}/status" data-confirm="Hide this event and pause sales?">{{ csrf_field() }}<input type="hidden" name="status" value="draft">
           <button class="btn btn-ghost">Unpublish</button></form>
       {% endif %}
       {% if ev.status != "cancelled" %}
-        <form method="post" action="/dashboard/events/{{ ev.id }}/status" onsubmit="return confirm('Cancel this event? Sales stop and buyers will see it is cancelled.')">{{ csrf_field() }}<input type="hidden" name="status" value="cancelled">
+        <form method="post" action="/dashboard/events/{{ ev.id }}/status" data-confirm="Cancel this event? Sales stop and buyers will see it is cancelled.">{{ csrf_field() }}<input type="hidden" name="status" value="cancelled">
           <button class="btn btn-ghost btn-danger">Cancel event</button></form>
       {% endif %}
     </div>
@@ -122,7 +122,7 @@
           {% set f = tt_form if tt_editing == t.id and tt_form else t %}
           {% with tt=t, f=f %}{% include "dashboard/_tt_form.html" %}{% endwith %}
           {% if t.sold == 0 %}
-          <form method="post" action="/dashboard/events/{{ ev.id }}/ticket-types/{{ t.id }}/delete" style="margin-top:8px" onsubmit="return confirm('Delete {{ t.name|e }}?')">
+          <form method="post" action="/dashboard/events/{{ ev.id }}/ticket-types/{{ t.id }}/delete" style="margin-top:8px" data-confirm="Delete {{ t.name|e }}?">
             {{ csrf_field() }}<button class="btn btn-ghost btn-sm btn-danger">Delete this ticket type</button>
           </form>
           {% endif %}

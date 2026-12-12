@@ -22,6 +22,7 @@ templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.filters.update(
     kes=fmt.kes, money=fmt.money, pct=fmt.pct, event_date=fmt.event_date, time_only=fmt.time_only,
     local_input=fmt.to_local_input, category=fmt.category_label,
+    mask_receipt=fmt.mask_receipt, mask_phone=fmt.mask_phone,
 )
 templates.env.globals["categories"] = fmt.CATEGORIES
 templates.env.globals["payments_mode"] = settings.mode
@@ -84,20 +85,26 @@ class SessionMiddleware(BaseHTTPMiddleware):
 
         access = request.cookies.get(ACCESS)
         refresh = request.cookies.get(REFRESH)
-        needs_user = request.url.path.startswith(("/dashboard", "/admin", "/login", "/auth"))
+        needs_user = request.url.path.startswith(("/dashboard", "/admin", "/login", "/auth", "/logout"))
         if needs_user and (access or refresh):
-            if refresh and (not access or _jwt_exp(access) < time.time() + 60):
-                try:
-                    new_session = await db.refresh(refresh)
-                    access = new_session["access_token"]
-                except db.DBError:
-                    access, clear = None, True
-            user = await db.get_user(access) if access else None
-            if user:
-                request.state.user = user
-                request.state.token = access
-            elif access:
-                clear = True
+            try:
+                if refresh and (not access or _jwt_exp(access) < time.time() + 60):
+                    try:
+                        new_session = await db.refresh(refresh)
+                        access = new_session["access_token"]
+                    except db.DBError as e:
+                        if e.status >= 500:
+                            raise
+                        access, clear = None, True
+                user = await db.get_user(access) if access else None
+                if user:
+                    request.state.user = user
+                    request.state.token = access
+                elif access:
+                    clear = True
+            except db.DBError:  # Supabase unreachable: carry on signed out, keep the cookies for next time
+                new_session, clear = None, False
+                request.state.user = request.state.token = None
 
         response = await call_next(request)
 
@@ -113,7 +120,10 @@ class SessionMiddleware(BaseHTTPMiddleware):
         if CSRF not in request.cookies and "Vercel-CDN-Cache-Control" not in response.headers:
             response.set_cookie(CSRF, request.state.csrf, httponly=True, samesite="lax",
                                 secure=settings.secure_cookies, max_age=60 * 60 * 24 * 30)
-        if new_session and not getattr(request.state, "signed_out", False):
+        # A route that just signed someone in has set its own cookies: don't put the old ones back.
+        route_set = any(h.startswith(f"{ACCESS}=") or h.startswith(f"{REFRESH}=")
+                        for h in response.headers.getlist("set-cookie"))
+        if new_session and not route_set and not getattr(request.state, "signed_out", False):
             set_session(response, new_session)
         elif clear:
             clear_session(response)

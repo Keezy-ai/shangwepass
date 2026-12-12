@@ -179,3 +179,18 @@ def friendly_error(message: str) -> str:
 def place_of_event(event: dict) -> str:
     """ "Venue, City" with whichever parts are set."""
     return ", ".join(x for x in (event.get("venue"), event.get("city")) if x)
+
+
+def mask_receipt(receipt: str | None) -> str:
+    """Only the last 4 characters: a screenshot of the order page shouldn't be enough for
+    "Find my tickets" (the buyer has the full code in their M-Pesa SMS)."""
+    r = (receipt or "").strip()
+    return ("•" * max(len(r) - 4, 0) + r[-4:]) if r else "—"
+
+
+def mask_phone(phone: str | None) -> str:
+    """0712345678 or 254712345678 -> 07•• ••• 678."""
+    digits = "".join(c for c in (phone or "") if c.isdigit() or c == "*")
+    if digits.startswith("254"):
+        digits = "0" + digits[3:]
+    return (digits[:2] + "•• ••• " + digits[-3:]) if len(digits) >= 6 else digits

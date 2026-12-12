@@ -3,19 +3,35 @@
 {% block content %}
 <div class="wrap narrow center" style="padding:80px 20px">
   <h1 id="msg" style="font-size:28px">Signing you in…</h1>
+  <p id="who" class="muted" style="margin-top:12px" hidden></p>
+  <button id="go" class="btn btn-primary" style="margin-top:20px" hidden>Continue</button>
 </div>
 {% endblock %}
 {% block scripts %}
 <script>
-(async () => {
+(() => {
   const p = new URLSearchParams(location.hash.slice(1));
-  const msg = document.getElementById("msg");
+  history.replaceState(null, "", location.pathname);  // the tokens don't stay in the address bar
+  const msg = document.getElementById("msg"), who = document.getElementById("who"), go = document.getElementById("go");
   if (!p.get("access_token")) { msg.textContent = p.get("error_description") || "This link is invalid or has expired."; return; }
-  const res = await fetch("/auth/session", {
-    method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": "{{ csrf }}" },
-    body: JSON.stringify({ access_token: p.get("access_token"), refresh_token: p.get("refresh_token"), expires_in: p.get("expires_in") }),
+  let email = "";
+  try {
+    const part = p.get("access_token").split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    email = JSON.parse(atob(part + "===".slice((part.length + 3) % 4))).email || "";
+  } catch (e) {}
+  // Ask first: a link someone else sent could otherwise sign you into their account.
+  msg.textContent = p.get("type") === "recovery" ? "Set a new password" : "Your email is confirmed";
+  who.textContent = email ? "Continue as " + email + "?" : "Continue to your account?";
+  who.hidden = false; go.hidden = false;
+  go.addEventListener("click", async () => {
+    go.disabled = true;
+    const res = await fetch("/auth/session", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": "{{ csrf }}" },
+      body: JSON.stringify({ access_token: p.get("access_token"), refresh_token: p.get("refresh_token"), expires_in: p.get("expires_in") }),
+    });
+    if (res.ok) location.replace(p.get("type") === "recovery" ? "/dashboard/password" : "/dashboard");
+    else { msg.textContent = "This link is invalid or has expired. Try signing in."; who.hidden = true; go.hidden = true; }
   });
-  if (res.ok) location.replace(p.get("type") === "recovery" ? "/dashboard/password" : "/dashboard"); else msg.textContent = "This link is invalid or has expired. Try signing in.";
 })();
 </script>
 {% endblock %}

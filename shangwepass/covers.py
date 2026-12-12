@@ -15,7 +15,7 @@ from .config import settings
 BUCKET = "covers"
 MAX_BYTES = 4 * 1024 * 1024      # Vercel rejects request bodies over 4.5 MB
 MAX_WIDTH = 1600
-MAX_PIXELS = 40_000_000           # refuse "decompression bombs" before decoding them
+MAX_PIXELS = 16_000_000           # refuse "decompression bombs" before decoding them
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
 

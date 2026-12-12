@@ -36,6 +36,22 @@
     <p>ShangwePass · Tickets paid with M-Pesa · Made in Kenya</p>
   </footer>
   {% block scripts %}{% endblock %}
-  <script>if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));</script>
+  <script>
+  if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+  // Signing out removes the saved gate ticket lists from this phone (scans waiting to upload stay).
+  document.addEventListener("submit", (e) => {
+    if (e.target.getAttribute("action") !== "/logout") return;
+    try { Object.keys(localStorage).filter((k) => k.startsWith("sp-pack-")).forEach((k) => localStorage.removeItem(k)); } catch (err) {}
+  });
+  // Confirm boxes read their text from data-confirm (never from code mixed with names or emails).
+  document.addEventListener("submit", (e) => {
+    const m = e.target.dataset && e.target.dataset.confirm;
+    if (m && !confirm(m)) e.preventDefault();
+  });
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest && e.target.closest("[data-confirm-click]");
+    if (el && !confirm(el.dataset.confirmClick)) e.preventDefault();
+  });
+  </script>
 </body>
 </html>

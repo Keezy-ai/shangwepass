@@ -55,6 +55,7 @@
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   let pack = load(K.pack, null), queue = load(K.queue, []), problems = load(K.problems, []);
   let tickets = new Map();  // code -> {key, name, type, used, moved}
+  let packClosed = false;  // the offline list is only handed out from 24 hours before the event
   const index = () => {
     tickets = new Map((pack?.t || []).map(([code, key, name, type, used, moved]) => [code, { key, name, type, used, moved }]));
     for (const q of queue) { const t = tickets.get(q.code); if (t) t.used = true; }
@@ -73,6 +74,7 @@
   function render() {
     packStatus.innerHTML = pack
       ? `<strong>Offline ready:</strong> ${tickets.size} ticket${tickets.size === 1 ? "" : "s"} saved on this phone, updated ${timeOf(pack.fetched)}. Keep scanning if the signal drops.`
+      : packClosed ? "Offline scanning opens 24 hours before the event starts. Online scanning works now."
       : (navigator.onLine ? "Saving the ticket list on this phone for offline scanning…"
                           : "<strong>Not ready for offline scanning.</strong> Open this page once with signal to save the ticket list.");
     queueStatus.hidden = !queue.length;
@@ -112,6 +114,8 @@
     try {
       const sent = Date.now(), p = await api(`/dashboard/events/${EV}/offline-pack`, {}, 15000);
       if (!Array.isArray(p.t)) return;
+      packClosed = !!p.closed;
+      if (packClosed) { pack = null; localStorage.removeItem(K.pack); index(); setOnline(true); render(); return; }
       const fetched = Date.now();
       pack = { t: p.t, fetched, offset: p.server_now - Math.round((sent + fetched) / 2) };
       if (!save(K.pack, pack)) packStatus.textContent = "This phone's storage is full: offline scanning is off.";
@@ -169,6 +173,11 @@
           return;  // keep them for later
         }
         setOnline(true);
+        if (!r || !r.result || r.result === "error") {  // e.g. the page is too old to send (reload) or a server hiccup
+          queueStatus.innerHTML = `<strong>${queue.length} saved scan${queue.length === 1 ? "" : "s"} waiting to upload.</strong> ` +
+            (r && r.error ? `Reload this page to send them.` : `Trying again shortly.`);
+          return;  // keep them: nothing is lost
+        }
         if (r.result === "already_checked_in" && r.conflict) {
           problems.push({ code: q.code, name: q.name, at: q.at,
                           why: `also let in at another gate${r.checked_in_by ? " by " + r.checked_in_by : ""} at ${r.checked_in_time || "?"}. The same ticket was used twice.` });
@@ -177,7 +186,9 @@
                           why: { old_qr: "the server says the QR was an old screenshot",
                                  transferred: "the ticket had been sent to someone else",
                                  not_found: "the server doesn't recognise this ticket",
-                                 wrong_event: "ticket for another event" }[r.result] || r.message || "refused" });
+                                 wrong_event: "ticket for another event",
+                                 bad_time: "the scan time on this phone was wrong",
+                                 not_allowed: "you're no longer on this event's gate team" }[r.result] || r.message || "refused" });
         }
         queue.shift();
         save(K.queue, queue); save(K.problems, problems);
@@ -195,13 +206,27 @@
     result.hidden = false;
   }
 
-  async function submit(code, force) {
+  async function submit(code, force, fromCamera) {
     const now = Date.now();
     if (busy || (!force && code === last.code && now - last.at < 4000)) return;
+    const clean = String(code).trim().toUpperCase(), plain = clean.split(".")[0];
+    if (fromCamera && !LIVE.test(clean)) {
+      // A real ticket page always shows a moving QR. A QR with just the code is a copy (e.g. from a screenshot).
+      last = { code, at: now };
+      show("scan-bad", "✗ Not a live ticket QR",
+           `<p style="margin-top:4px">Ask them to open their ticket page: its QR code moves every 30 seconds. If they can't, type the code below and check their ID.</p>` +
+           `<p class="mono small" style="opacity:.8;margin-top:4px">${esc(plain)}</p>`);
+      if (navigator.vibrate) navigator.vibrate([60, 60, 60]);
+      return;
+    }
     busy = true; last = { code, at: now };
     let r, signedOut = false;
     try {
-      if (navigator.onLine) {
+      const waiting = queue.find(q => q.code === plain);
+      if (waiting) {  // let in on this phone with no signal and not uploaded yet: the server doesn't know
+        r = { result: "already_checked_in", code: plain, holder_name: waiting.name, offline: true,
+              type: tickets.get(plain)?.type };
+      } else if (navigator.onLine) {
         try {
           r = await post({ code });
           setOnline(true);
@@ -260,7 +285,7 @@
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       ctx.drawImage(video, 0, 0, w, h);
       const qr = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "dontInvert" });
-      if (qr && qr.data) submit(qr.data);
+      if (qr && qr.data) submit(qr.data, false, true);
     }
     requestAnimationFrame(tick);
   }

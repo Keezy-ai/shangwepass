@@ -98,8 +98,9 @@ begin
     join public.orders o on o.id = tk.order_id
     join public.events e on e.id = tk.event_id
     where tk.code = upper(btrim(coalesce(p_code, ''))) for update of tk;
-  if not found or t.order_status <> 'paid'
-     or not ((t.transferred_from is null and t.order_token = p_token) or t.access_token = p_token) then
+  -- coalesce: original tickets have no access_token (NULL), and NULL must never count as a match.
+  if p_token is null or not found or t.order_status <> 'paid'
+     or not coalesce((t.transferred_from is null and t.order_token = p_token) or t.access_token = p_token, false) then
     raise exception 'TICKET_NOT_FOUND';
   end if;
   if t.transferred_at is not null then raise exception 'TICKET_ALREADY_SENT'; end if;

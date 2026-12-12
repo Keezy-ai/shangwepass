@@ -45,8 +45,11 @@ class Settings:
     local_dev: bool = not os.getenv("VERCEL")
     # The "Simulate payment" button hands out real tickets without payment, so it is off on the
     # live site unless ALLOW_TEST_PAYMENTS=yes is set on purpose (e.g. for a demo).
-    allow_test_payments: bool = (os.getenv("VERCEL_ENV") != "production"
+    # Preview deployments share the live database, so they don't get it automatically either.
+    allow_test_payments: bool = (not os.getenv("VERCEL")
                                  or os.getenv("ALLOW_TEST_PAYMENTS", "").lower() == "yes")
+    # Vercel sends "Authorization: Bearer <CRON_SECRET>" on cron calls when this is set.
+    cron_secret: str = env("CRON_SECRET", "")
 
     @property
     def mode(self) -> str:

@@ -3,7 +3,7 @@
 <form method="post" action="/dashboard/events/{{ ev.id }}/ticket-types" class="form-grid cols-3">
   {{ csrf_field() }}
   {% if tt %}<input type="hidden" name="id" value="{{ tt.id }}">{% endif %}
-  <div style="grid-column:span 2"><label for="n-{{ k }}">Name</label>
+  <div class="span-2"><label for="n-{{ k }}">Name</label>
     <input class="input" id="n-{{ k }}" name="name" required maxlength="80" value="{{ f.name or '' }}" placeholder="Regular, VIP, Early bird…"></div>
   <div><label for="p-{{ k }}">Price (KES, 0 = free)</label>
     <input class="input" id="p-{{ k }}" name="price_kes" type="number" min="0" max="250000" required value="{{ f.price_kes if f.price_kes is not none else '' }}"></div>

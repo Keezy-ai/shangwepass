@@ -34,7 +34,7 @@ def _send_now(to: list[str], subject: str, text: str, body_html: str | None) -> 
     msg = EmailMessage()
     msg["From"] = formataddr((settings.email_from_name, settings.gmail_user))
     msg["To"] = ", ".join(to)
-    msg["Subject"] = subject
+    msg["Subject"] = " ".join(subject.split())  # a line break in an event title must not break the email
     msg["Message-ID"] = make_msgid(domain=settings.gmail_user.split("@")[-1])
     msg.set_content(text)
     if body_html:
@@ -73,7 +73,7 @@ def ticket_email(order: dict) -> tuple[str, str, str]:
     when = event_date(ev.get("starts_at"))
     where = place_of_event(ev)
     link = ticket_link(order["id"], order["access_token"], order.get("short_code"))
-    first = (order.get("buyer_name") or "").split(" ")[0]
+    first = ((order.get("buyer_name") or "").split() or [""])[0][:20]
     receipt = order.get("mpesa_receipt")
     subject = f"Your {tickets} for {title}"
     lines = [f"Hi {first}," if first else "Hi,", "",

@@ -55,8 +55,10 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
     alert_count = sum(len(v) for v in (flags or {}).values())
     q = q.strip().lower()
     if q:
+        phone = fmt.normalize_phone(q)  # 0712… finds 254712… (how phones are stored)
         def hit(row: dict, *keys: str) -> bool:
-            return any(q in str(row.get(k) or "").lower() for k in keys)
+            return any(q in str(row.get(k) or "").lower() or (phone and phone in str(row.get(k) or ""))
+                       for k in keys)
         data["events"] = [e for e in data["events"] if hit(e, "title", "city", "organizer_email", "slug")]
         data["organizers"] = [o for o in data["organizers"] if hit(o, "email")]
         data["orders"] = [o for o in data["orders"] if hit(o, "buyer_name", "buyer_phone", "buyer_email",
@@ -78,7 +80,8 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
         "email": {"mode": settings.email_mode, "user": bool(settings.gmail_user),
                   "password": bool(settings.gmail_app_password)},
     }
-    messages = {"hidden": "Event hidden from the public.", "published": "Event is live again.",
+    messages = {"hidden": "Event hidden from the public. If the organizer publishes it again, it comes back here for review.",
+                "published": "Event is live again.",
                 "approved": "Event approved: it's now on sale.", "rejected": "Event rejected. The organizer can see your note.",
                 "paid": "Payout recorded. The organizer can see it on their Earnings page.",
                 "unpaid": "Payout removed.",
@@ -86,7 +89,8 @@ async def admin_page(request: Request, tab: str = "", q: str = "", msg: str = ""
                 "verified": "Organizer verified. You can now record payouts to them.",
                 "backup_done": "Backup saved. It's at the top of the Backups list.",
                 "verification_rejected": "Verification rejected. The organizer can see your note and send new details."}
-    errors = {"sms_off": "SMS isn't set up: add AT_API_KEY and AT_USERNAME in Vercel (and SMS_MODE=live), then redeploy.",
+    errors = {"action_failed": "That didn't work: the event or payout may have changed. Reload and try again.",
+              "sms_off": "SMS isn't set up: add AT_API_KEY and AT_USERNAME in Vercel (and SMS_MODE=live), then redeploy.",
               "sms_wait": "Not sent: this order got an SMS less than a minute ago, or isn't paid. Wait a minute and try again.",
               "sms_failed": "The SMS couldn't be sent. The reason is shown on the order.",
               "backup_wait": "A backup was taken less than a minute ago. Wait a minute and try again.",
@@ -155,7 +159,9 @@ async def admin_record_payout(request: Request):
                                              "p_reference": reference, "p_note": note or None}, token)
     except db.DBError as e:
         error = fmt.friendly_error(e.message)
-        if error.startswith("Something went wrong"):
+        if "payouts_reference_unique" in e.message or "duplicate key" in e.message:
+            error = "A payout with this reference is already recorded. Check the Payouts list before recording it again."
+        elif error.startswith("Something went wrong"):
             error = "Couldn't record that payout. Check the details and try again."
         return await admin_page(request, tab="payouts", status_code=400, pay_error=error, pay_form=typed)
     return RedirectResponse("/admin?tab=payouts&msg=paid", status_code=303)
@@ -166,7 +172,12 @@ async def admin_delete_payout(request: Request, payout_id: str):
     _, token = await require_admin(request)
     form = await request.form()
     check_csrf(request, form.get("csrf"))
-    await db.rpc("admin_delete_payout", {"p_id": payout_id}, token)
+    try:
+        if not UUID.match(payout_id):
+            raise db.DBError("bad id")
+        await db.rpc("admin_delete_payout", {"p_id": payout_id}, token)
+    except db.DBError:
+        return RedirectResponse("/admin?tab=payouts&msg=action_failed", status_code=303)
     return RedirectResponse("/admin?tab=payouts&msg=unpaid", status_code=303)
 
 
@@ -197,7 +208,12 @@ async def admin_event_status(request: Request, event_id: str):
     form = await request.form()
     check_csrf(request, form.get("csrf"))
     status = "published" if form.get("status") == "published" else "draft"
-    await db.rpc("admin_set_event_status", {"p_event_id": event_id, "p_status": status}, token)
+    try:
+        if not UUID.match(event_id):
+            raise db.DBError("bad id")
+        await db.rpc("admin_set_event_status", {"p_event_id": event_id, "p_status": status}, token)
+    except db.DBError:
+        return RedirectResponse("/admin?tab=events&msg=action_failed", status_code=303)
     return RedirectResponse(f"/admin?tab=events&msg={'published' if status == 'published' else 'hidden'}",
                             status_code=303)
 
@@ -208,8 +224,13 @@ async def admin_review(request: Request, event_id: str):
     form = await request.form()
     check_csrf(request, form.get("csrf"))
     decision = "approved" if form.get("decision") == "approved" else "rejected"
-    await db.rpc("admin_review_event", {"p_event_id": event_id, "p_decision": decision,
-                                        "p_note": str(form.get("note", ""))[:500]}, token)
+    try:
+        if not UUID.match(event_id):
+            raise db.DBError("bad id")
+        await db.rpc("admin_review_event", {"p_event_id": event_id, "p_decision": decision,
+                                            "p_note": str(form.get("note", ""))[:500]}, token)
+    except db.DBError:
+        return RedirectResponse("/admin?tab=approvals&msg=action_failed", status_code=303)
     return RedirectResponse(f"/admin?tab=approvals&msg={decision}", status_code=303)
 
 

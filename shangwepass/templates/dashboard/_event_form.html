@@ -56,11 +56,12 @@
     <p class="hint">Leave both empty for a colourful generated cover.</p>
   </fieldset>
   {% if error or ok %}<div class="span-all">{{ errors(error, ok) }}</div>{% endif %}
-  <div class="span-all"><button class="btn btn-dark">{{ button }}</button></div>
+  <div class="span-all"><button class="btn btn-dark">{{ button }}</button>
+    {% if ev.review_status == "approved" and ev.status == "published" %}<p class="muted small" style="margin-top:8px">Changing the title, description, cover, venue, city or dates sends the event back for a quick admin review. Sales pause until it's approved again.</p>{% endif %}</div>
 </form>
 {% if ev.id and ev.cover_url %}
 <form id="remove-cover" method="post" action="/dashboard/events/{{ ev.id }}/cover/remove" hidden
-      onsubmit="return confirm('Remove the cover image?')">{{ csrf_field() }}</form>
+      data-confirm="Remove the cover image?">{{ csrf_field() }}</form>
 {% endif %}
 <script>
 (() => {

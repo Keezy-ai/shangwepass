@@ -19,13 +19,24 @@ class DBError(Exception):
         self.status = status
 
 
+class _Client(httpx.AsyncClient):
+    """Network trouble (Supabase down, timeouts) becomes a DBError, so pages show the friendly
+    "try again shortly" message instead of a bare server error."""
+
+    async def send(self, *args, **kwargs):
+        try:
+            return await super().send(*args, **kwargs)
+        except httpx.HTTPError as e:
+            raise DBError(f"Database unreachable: {type(e).__name__}", status=503) from None
+
+
 _client: httpx.AsyncClient | None = None
 
 
 def client() -> httpx.AsyncClient:
     global _client
     if _client is None:
-        _client = httpx.AsyncClient(base_url=settings.supabase_url, timeout=20)
+        _client = _Client(base_url=settings.supabase_url, timeout=20)
     return _client
 
 
@@ -156,7 +167,8 @@ async def get_user(access_token: str) -> dict | None:
 
 
 async def sign_out(access_token: str) -> None:
-    await client().post("/auth/v1/logout", headers=_headers(access_token))
+    """Ends this one session only (other devices, e.g. gate scanners, stay signed in)."""
+    await client().post("/auth/v1/logout?scope=local", headers=_headers(access_token))
 
 
 # ---------- Auth admin (secret key): email codes ----------
